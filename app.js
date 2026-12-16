@@ -1195,15 +1195,59 @@ function runMockMultiChannelImport() {
 
 function resolveUncertain(uId, choice) {
   const u = stagingResult.uncertain.find(x => x.id === uId); if (!u) return;
-  u.resolved = choice;
-  if (u.type === 'self_card' && choice === 'self') {
-    if (!state.learnedRules.selfCardLast4s.includes(u.last4)) state.learnedRules.selfCardLast4s.push(u.last4);
-    saveState(); renderMemoryChips(); showToast(`已记住尾号 (${u.last4}) 为自有卡`);
-  } else if (u.type === 'essential_merchant' && choice === 'essential') {
-    if (!state.learnedRules.essentialMerchants.includes(u.keyword)) state.learnedRules.essentialMerchants.push(u.keyword);
-    saveState(); renderMemoryChips(); showToast(`已将「${u.keyword}」加入刚需白名单`);
+  let affected = 0;
+
+  if (u.type === 'self_card') {
+    stagingResult.uncertain.forEach(item => {
+      if (!item.resolved && item.type === 'self_card' && item.last4 === u.last4) {
+        item.resolved = choice;
+        affected++;
+      }
+    });
+    if (choice === 'self') {
+      if (!state.learnedRules.selfCardLast4s.includes(u.last4)) state.learnedRules.selfCardLast4s.push(u.last4);
+      saveState(); renderMemoryChips();
+      showToast(`已记住尾号 (${u.last4}) 为自有卡，已同步确认本批 ${affected} 笔 ✓`);
+    } else {
+      showToast(`已将本批 ${affected} 笔尾号 (${u.last4}) 标记为普通支出`);
+    }
+  } else if (u.type === 'essential_merchant') {
+    stagingResult.uncertain.forEach(item => {
+      if (!item.resolved && item.type === 'essential_merchant' && item.keyword === u.keyword) {
+        item.resolved = choice;
+        affected++;
+      }
+    });
+    if (choice === 'essential') {
+      if (!state.learnedRules.essentialMerchants.includes(u.keyword)) state.learnedRules.essentialMerchants.push(u.keyword);
+      saveState(); renderMemoryChips();
+      showToast(`已将「${u.keyword}」加入刚需白名单，同步确认本批 ${affected} 笔 ✓`);
+    } else {
+      showToast(`已将本批 ${affected} 笔「${u.keyword}」标记为普通消费`);
+    }
+  } else {
+    u.resolved = choice;
   }
   renderImportStaging(); renderNav();
+}
+
+function resolveAllUncertainRecommended() {
+  if (!stagingResult) return;
+  let cnt = 0;
+  stagingResult.uncertain.forEach(u => {
+    if (u.resolved) return;
+    if (u.type === 'self_card') {
+      u.resolved = 'self';
+      if (!state.learnedRules.selfCardLast4s.includes(u.last4)) state.learnedRules.selfCardLast4s.push(u.last4);
+      cnt++;
+    } else if (u.type === 'essential_merchant') {
+      u.resolved = 'essential';
+      if (!state.learnedRules.essentialMerchants.includes(u.keyword)) state.learnedRules.essentialMerchants.push(u.keyword);
+      cnt++;
+    }
+  });
+  saveState(); renderMemoryChips(); renderImportStaging(); renderNav();
+  showToast(`已批量确认并记住全部 ${cnt} 笔 ✓`);
 }
 
 function renderImportStaging() {
@@ -1219,13 +1263,39 @@ function renderImportStaging() {
   const uBox = document.getElementById('uncertainBox');
   if (stagingResult.uncertain.length > 0) {
     uBox.classList.remove('hidden');
-    document.getElementById('uncertainList').innerHTML = stagingResult.uncertain.map(u => {
-      if (u.resolved) return `<div class="card card-sm row-between text-xs" style="padding:10px 12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:var(--accent-sage);"><span>✓ 已确认：${u.rec.merchant}</span><span>${u.resolved === 'self' ? '内部转账' : (u.resolved === 'essential' ? '永久刚需' : '普通支出')}</span></div>`;
-      if (u.type === 'self_card') {
-        return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','self')" class="btn-primary btn-tactile" style="padding:6px 12px; font-size:12px;">是我的卡（记住，算内部转账）</button><button onclick="resolveUncertain('${u.id}','expense')" class="btn-ghost" style="padding:6px 10px;">付给别人（算支出）</button></div></div>`;
+
+    // Group pending items by (type + last4/keyword) so the same card/merchant is ONLY asked ONCE!
+    const pendingGroups = [];
+    const seenKeys = new Map();
+    pendingUnc.forEach(u => {
+      const key = u.type === 'self_card' ? `card:${u.last4}` : `kw:${u.keyword}`;
+      if (seenKeys.has(key)) {
+        seenKeys.get(key).count++;
+      } else {
+        const g = { rep: u, count: 1 };
+        seenKeys.set(key, g);
+        pendingGroups.push(g);
       }
-      return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','essential')" class="btn-sage btn-tactile" style="padding:6px 12px; font-size:12px;">是的，永久记为刚需</button><button onclick="resolveUncertain('${u.id}','normal')" class="btn-ghost" style="padding:6px 10px;">算普通消费</button></div></div>`;
+    });
+
+    const batchBar = pendingGroups.length >= 2
+      ? `<div class="row-between" style="padding:2px 2px 4px;"><span class="text-2xs text-muted">共 ${pendingGroups.length} 类待确认（同卡号点一次全部生效）</span><button onclick="resolveAllUncertainRecommended()" class="pill-btn btn-tactile" style="padding:4px 10px; font-size:11px; background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">一键全部按推荐同意</button></div>`
+      : '';
+
+    const pendingHTML = pendingGroups.map(({ rep: u, count }) => {
+      const batchTag = count > 1 ? ` <strong style="color:var(--accent-amber);">（本批共 ${count} 笔，点一次全部生效）</strong>` : '';
+      if (u.type === 'self_card') {
+        return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}${batchTag}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','self')" class="btn-primary btn-tactile" style="padding:6px 12px; font-size:12px;">是我的卡（记住，算内部转账）</button><button onclick="resolveUncertain('${u.id}','expense')" class="btn-ghost" style="padding:6px 10px;">付给别人（算支出）</button></div></div>`;
+      }
+      return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}${batchTag}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','essential')" class="btn-sage btn-tactile" style="padding:6px 12px; font-size:12px;">是的，永久记为刚需</button><button onclick="resolveUncertain('${u.id}','normal')" class="btn-ghost" style="padding:6px 10px;">算普通消费</button></div></div>`;
     }).join('');
+
+    const resolvedCount = stagingResult.uncertain.length - pendingUnc.length;
+    const resolvedHTML = resolvedCount > 0
+      ? `<div class="card card-sm row-between text-xs" style="padding:9px 12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:var(--accent-sage);"><span>✓ 已批量确认并记住 ${resolvedCount} 笔</span><span>已生效</span></div>`
+      : '';
+
+    document.getElementById('uncertainList').innerHTML = batchBar + pendingHTML + resolvedHTML;
   } else uBox.classList.add('hidden');
 
   const hiShown = stagingResult.highlights.slice(0, 12);
