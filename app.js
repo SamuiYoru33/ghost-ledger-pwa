@@ -1,0 +1,1410 @@
+// GhostLedger PWA — Local-First Personal Expense & Multi-Channel Bill App
+const STORAGE_KEY = 'ghost_ledger_pwa_v1_state';
+
+const FEELINGS = [
+  { id: 'neutral',   label: '客观记录',   color: 'var(--text-sub)',        bg: 'var(--bg-subtle)' },
+  { id: 'essential', label: '日常刚需',   color: 'var(--accent-lavender)', bg: 'var(--accent-lavender-soft)' },
+  { id: 'happy',     label: '买到快乐',   color: 'var(--accent-sage)',     bg: 'var(--accent-sage-soft)' },
+  { id: 'treat',     label: '哄自己开心', color: 'var(--accent-amber)',    bg: 'var(--accent-amber-soft)' }
+];
+
+const GHOST_THEMES = [
+  { id: 'auto',      label: '自动（随系统日期）' },
+  { id: 'christmas', label: '🎄 圣诞飘雪帽' },
+  { id: 'newyear',   label: '🏮 新年摇灯笼' },
+  { id: 'halloween', label: '🎃 万圣暖南瓜' },
+  { id: 'payday',    label: '👑 发薪日皇冠' },
+  { id: 'latenight', label: '🌙 深夜 zZz' },
+  { id: 'hat_smile', label: '✨ 开心小尖帽' },
+  { id: 'coffee',    label: '☕ 冰美式打工' }
+];
+
+const POKE_LINES = {
+  christmas: ['下雪啦，留点圣诞礼物预算 🎄', '帽子上的绒球暖呼呼的', '年末辛苦啦 ✨'],
+  newyear:   ['灯笼一晃，财运就来 🏮', '新年也一起稳稳存钱', '红围巾超显白'],
+  halloween: ['不给糖就…帮你省钱 🎃', '幽灵本命节快乐', '今晚别熬夜剁手'],
+  payday:    ['发薪日快乐！今天你是大王 👑', '存钱罐已经先帮你锁好啦', '辛苦一个月啦 ✨'],
+  latenight: ['太晚啦，别刷购物软件了 🌙', '早点睡，明天还要早八', 'zZz… 熬夜容易手滑哦'],
+  hat_smile: ['今天花得很值呀 ✨', '快乐无价，状态很好', '继续保持节奏'],
+  coffee:    ['今天也辛苦啦 ☕', '这杯算续命', '稳稳当当的一天']
+};
+
+// Clean real-use initial state (NO fake card numbers, NO fake transactions!)
+function createFreshState() {
+  return {
+    onboarded: false,
+    theme: 'light',
+    ghostOverride: 'auto',
+    baselineIncome: 12000,
+    savingsGoal: 2000,
+    payday: 15,
+    guardThreshold: 150,
+    defaultAccountId: 'acc_wx',
+    accounts: [
+      { id: 'acc_wx',     name: '微信支付', last4: '', type: 'liquid', enabled: true,  initialBalance: 0, verifiedAt: null },
+      { id: 'acc_alipay', name: '支付宝',   last4: '', type: 'liquid', enabled: true,  initialBalance: 0, verifiedAt: null },
+      { id: 'acc_debit',  name: '储蓄卡',   last4: '', type: 'liquid', enabled: true,  initialBalance: 0, verifiedAt: null },
+      { id: 'acc_credit', name: '信用卡',   last4: '', type: 'credit', enabled: false, bindNote: '', dueDay: 22, initialDebt: 0, verifiedAt: null }
+    ],
+    fixedBills: [],
+    learnedRules: {
+      selfCardLast4s: [],
+      essentialMerchants: ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码'],
+      guardCategories: []
+    },
+    transactions: []
+  };
+}
+
+function createSampleState() {
+  const s = createFreshState();
+  s.onboarded = true;
+  s.baselineIncome = 15000;
+  s.savingsGoal = 3000;
+  s.payday = 25;
+  s.accounts = [
+    { id: 'acc_wx',     name: '微信支付', last4: '', type: 'liquid', enabled: true, initialBalance: 1680, verifiedAt: null },
+    { id: 'acc_debit',  name: '储蓄卡',   last4: '', type: 'liquid', enabled: true, initialBalance: 28600, verifiedAt: null },
+    { id: 'acc_credit', name: '信用卡',   last4: '', type: 'credit', enabled: true, bindNote: '微信默认绑卡', dueDay: 22, initialDebt: 920, verifiedAt: null }
+  ];
+  s.defaultAccountId = 'acc_credit';
+  s.fixedBills = [
+    { id: 'f1', name: '房租（含水电预留）', amount: 4200, utilityReserve: 100, cycle: 'monthly', dueDay: 19, paidThisMonth: false },
+    { id: 'f2', name: '视频年费会员', amount: 240, utilityReserve: 0, cycle: 'yearly', dueDay: null, paidThisMonth: false }
+  ];
+  const today = getTodayISO();
+  s.transactions = [
+    { id: 't1', kind: 'expense', date: `${today} 08:42`, merchant: '瑞幸生椰拿铁', amount: 18, category: '咖啡', accountId: 'acc_credit', feeling: 'essential', reflection: null },
+    { id: 't2', kind: 'expense', date: `${shiftDaysISO(-8)} 21:05`, merchant: '复古卫衣', amount: 268, category: '购物', accountId: 'acc_credit', feeling: 'neutral', reflection: null },
+    { id: 't3', kind: 'expense', date: `${shiftDaysISO(-9)} 19:30`, merchant: '和老友吃潮汕火锅 AA', amount: 156, category: '餐饮', accountId: 'acc_credit', feeling: 'happy', reflection: 'worth' }
+  ];
+  return s;
+}
+
+function getTodayISO() {
+  const d = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function shiftDaysISO(delta) {
+  const d = new Date(Date.now() + delta * 86400000);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+let state = loadState();
+let obStep = 1;
+let obTempFixed = [];
+let currentTab = 'home';
+let ledgerFilter = 'all';
+let ledgerCollapsed = false;
+let reportMode = 'month';
+let storyIdx = 0;
+let draftFeelingOverride = null;
+let stagingResult = null;
+let isRecording = false;
+let recognition = null;
+let pendingGuardPrompt = null;
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return createFreshState();
+}
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+function startWithDemoData() {
+  state = createSampleState();
+  saveState(); renderAll();
+  showToast('已加载示例数据，随时可在设置里清空重新开始');
+}
+function clearAllToFresh() {
+  if (!confirm('确定清空全部本地账单与设置，重新开始吗？')) return;
+  state = createFreshState();
+  obStep = 1; obTempFixed = []; pendingGuardPrompt = null; stagingResult = null;
+  saveState(); renderAll();
+}
+function replayOnboarding() {
+  state.onboarded = false; obStep = 1; obTempFixed = [];
+  saveState(); renderAll();
+}
+
+function getAccLabel(acc) {
+  if (!acc) return '默认账户';
+  return acc.last4 ? `${acc.name}(${acc.last4})` : acc.name;
+}
+
+// ==================== GHOST SVG ====================
+function resolveActiveGhostSkin() {
+  if (state.ghostOverride && state.ghostOverride !== 'auto') {
+    const f = GHOST_THEMES.find(x => x.id === state.ghostOverride);
+    return { skin: state.ghostOverride, badge: f ? f.label : '日常装扮' };
+  }
+  const now = new Date();
+  const month = now.getMonth() + 1, day = now.getDate(), hour = now.getHours();
+  if (day === Number(state.payday)) return { skin: 'payday', badge: '👑 发薪日限定' };
+  if (month === 12 && day >= 15 && day <= 26) return { skin: 'christmas', badge: '🎄 圣诞季限定' };
+  if ((month === 1 && day <= 5) || (month === 1 && day >= 25) || (month === 2 && day <= 15)) return { skin: 'newyear', badge: '🏮 新年限定' };
+  if ((month === 10 && day >= 25) || (month === 11 && day <= 2)) return { skin: 'halloween', badge: '🎃 万圣节限定' };
+  if (hour >= 23 || hour < 5) return { skin: 'latenight', badge: '🌙 深夜熬夜模式' };
+  return { skin: 'hat_smile', badge: '✨ 开心小尖帽' };
+}
+
+function getGhostSVG(skin = 'christmas', size = 132) {
+  let eyes = '', mouth = '', accessory = '', bgParticles = '';
+  if (skin === 'christmas') {
+    eyes = `<g class="ghost-eyes"><path d="M27 40Q31 35.5 35 40" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M45 40Q49 35.5 53 40" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>`;
+    mouth = `<path d="M36.5 47.5Q40 51.2 43.5 47.5" stroke="var(--ghost-stroke)" stroke-width="2" stroke-linecap="round" fill="none"/>`;
+    accessory = `<g class="pom-wiggle"><path d="M24 23C29 9 44 6 55 15L59 22L24 23Z" fill="#C45C5C" stroke="var(--ghost-stroke)" stroke-width="1.9" stroke-linejoin="round"/><rect x="22" y="20" width="35" height="6.2" rx="3.1" fill="#FFFFFF" stroke="var(--ghost-stroke)" stroke-width="1.8"/><circle cx="59.5" cy="22" r="3.8" fill="#FFFFFF" stroke="var(--ghost-stroke)" stroke-width="1.7"/></g>`;
+    bgParticles = `<circle class="snow-1" cx="14" cy="18" r="2" fill="var(--accent-lavender)" opacity="0.7"/><circle class="snow-2" cx="68" cy="14" r="1.8" fill="var(--accent-sage)" opacity="0.75"/><circle class="snow-3" cx="20" cy="36" r="1.5" fill="var(--accent-lavender)" opacity="0.6"/>`;
+  } else if (skin === 'newyear') {
+    eyes = `<g class="ghost-eyes"><path d="M27 40Q31 35.5 35 40" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M45 40Q49 35.5 53 40" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round" fill="none"/></g>`;
+    mouth = `<path d="M36.5 47.5Q40 51.2 43.5 47.5" stroke="var(--ghost-stroke)" stroke-width="2" stroke-linecap="round" fill="none"/>`;
+    accessory = `<path d="M19.5 51Q40 56 60.5 51V56.5Q40 61.5 19.5 56.5Z" fill="#C85A53" stroke="var(--ghost-stroke)" stroke-width="1.6"/><path d="M48 54L52 65L46 65L43 55Z" fill="#C85A53" stroke="var(--ghost-stroke)" stroke-width="1.5"/><g class="lantern-sway"><line x1="66" y1="22" x2="66" y2="27" stroke="var(--ghost-stroke)" stroke-width="1.5"/><ellipse cx="66" cy="34" rx="5.8" ry="6.8" fill="#C85A53" stroke="var(--ghost-stroke)" stroke-width="1.5"/><line x1="66" y1="41" x2="66" y2="46" stroke="#D4A962" stroke-width="1.8" stroke-linecap="round"/></g>`;
+    bgParticles = `<path class="glow-pulse" d="M15 24L16.2 27L19 28L16.2 29L15 32L13.8 29L11 28L13.8 27Z" fill="#D4A962"/>`;
+  } else if (skin === 'halloween') {
+    eyes = `<g class="ghost-eyes"><circle cx="31" cy="39.5" r="2.2" fill="var(--ghost-stroke)"/><circle cx="49" cy="39.5" r="2.2" fill="var(--ghost-stroke)"/></g>`;
+    mouth = `<path d="M37 47.5Q40 50.5 43 47.5" stroke="var(--ghost-stroke)" stroke-width="2" stroke-linecap="round" fill="none"/>`;
+    accessory = `<path d="M28 19L40 4L50 19Z" fill="#524670" stroke="var(--ghost-stroke)" stroke-width="1.8" stroke-linejoin="round"/><ellipse cx="39" cy="19.5" rx="15" ry="3" fill="#524670" stroke="var(--ghost-stroke)" stroke-width="1.8"/><g transform="translate(55, 45)"><circle class="glow-pulse" cx="9" cy="11" r="10" fill="#E39D5B" opacity="0.28"/><ellipse cx="9" cy="11" rx="7" ry="6" fill="#D9824B" stroke="var(--ghost-stroke)" stroke-width="1.6"/><path d="M9 5L10 2" stroke="var(--accent-sage)" stroke-width="1.8" stroke-linecap="round"/></g>`;
+  } else if (skin === 'payday') {
+    eyes = `<g class="ghost-eyes"><path d="M31 36L32.2 39L35 40L32.2 41L31 44L29.8 41L27 40L29.8 39Z" fill="var(--accent-amber)"/><path d="M49 36L50.2 39L53 40L50.2 41L49 44L47.8 41L45 40L47.8 39Z" fill="var(--accent-amber)"/></g>`;
+    mouth = `<path d="M36 47.5Q40 52 44 47.5" stroke="var(--ghost-stroke)" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    accessory = `<g class="glow-pulse"><path d="M29 19L31 9L37 14L40 7L43 14L49 9L51 19Z" fill="#E3B65B" stroke="var(--ghost-stroke)" stroke-width="1.8" stroke-linejoin="round"/></g>`;
+    bgParticles = `<circle class="snow-1" cx="15" cy="18" r="2.1" fill="#E3B65B"/><circle class="snow-2" cx="67" cy="16" r="2.1" fill="var(--accent-sage)"/>`;
+  } else if (skin === 'latenight') {
+    eyes = `<path d="M27 40H34.5" stroke="var(--ghost-stroke)" stroke-width="2.1" stroke-linecap="round"/><path d="M45.5 40H53" stroke="var(--ghost-stroke)" stroke-width="2.1" stroke-linecap="round"/><circle cx="30.8" cy="42" r="1.5" fill="var(--ghost-stroke)"/><circle cx="49.2" cy="42" r="1.5" fill="var(--ghost-stroke)"/>`;
+    mouth = `<circle cx="40" cy="49" r="1.8" stroke="var(--ghost-stroke)" stroke-width="1.8"/>`;
+    accessory = `<path d="M18 52Q40 46 62 52V63Q40 59 18 63Z" fill="var(--accent-sage)" opacity="0.32"/><path class="glow-pulse" d="M62 17A6 6 0 1 0 68 24A4.8 4.8 0 1 1 62 17Z" fill="var(--accent-amber)"/>`;
+    bgParticles = `<text class="zzz-1" x="55" y="36" font-size="9" font-weight="600" fill="var(--accent-lavender)">z</text><text class="zzz-2" x="61" y="28" font-size="11" font-weight="600" fill="var(--accent-lavender)">Z</text>`;
+  } else if (skin === 'hat_smile') {
+    eyes = `<g class="ghost-eyes"><path d="M27 40Q31 35.5 35 40" stroke="var(--ghost-stroke)" stroke-width="2.3" stroke-linecap="round" fill="none"/><path d="M45 40Q49 35.5 53 40" stroke="var(--ghost-stroke)" stroke-width="2.3" stroke-linecap="round" fill="none"/></g>`;
+    mouth = `<path d="M36.5 47.5Q40 51.5 43.5 47.5" stroke="var(--ghost-stroke)" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    accessory = `<path d="M31 18L41 5L49 18Z" fill="var(--accent-sage)" stroke="var(--ghost-stroke)" stroke-width="1.9" stroke-linejoin="round"/><circle cx="41" cy="4.2" r="2.4" fill="var(--accent-warm)"/>`;
+    bgParticles = `<path class="glow-pulse" d="M66 24L67.2 27L70 28L67.2 29L66 32L64.8 29L62 28L64.8 27Z" fill="var(--accent-amber)"/>`;
+  } else {
+    eyes = `<g class="ghost-eyes"><path d="M27 39H35" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round"/><path d="M45 39H53" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linecap="round"/><circle cx="31" cy="41.5" r="1.8" fill="var(--ghost-stroke)"/><circle cx="49" cy="41.5" r="1.8" fill="var(--ghost-stroke)"/></g>`;
+    mouth = `<path d="M37 48.5H43" stroke="var(--ghost-stroke)" stroke-width="2" stroke-linecap="round"/>`;
+    accessory = `<g transform="translate(56, 44)"><path d="M2 4L4.2 17H12.8L15 4H2Z" fill="var(--bg-card)" stroke="var(--ghost-stroke)" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 9.5H13.5L12.8 17H4.2L3.5 9.5Z" fill="var(--accent-lavender)" opacity="0.55"/><path d="M9.5 4L11 -1" stroke="var(--ghost-stroke)" stroke-width="1.6" stroke-linecap="round"/></g>`;
+  }
+
+  return `<svg viewBox="0 0 80 80" width="${size}" height="${size}" class="ghost-float" fill="none">${bgParticles}<ellipse cx="40" cy="73" rx="18" ry="3.2" fill="var(--ghost-shadow)"/><path d="M19 64V35C19 22.5 28.4 14 40 14C51.6 14 61 22.5 61 35V64C61 64 55.8 59.2 51.5 63C47.2 66.8 44.2 60.5 40 60.5C35.8 60.5 32.8 66.8 28.5 63C24.2 59.2 19 64 19 64Z" fill="var(--ghost-body)" stroke="var(--ghost-stroke)" stroke-width="2.2" stroke-linejoin="round"/><ellipse class="glow-pulse" cx="25.5" cy="45" rx="3.4" ry="1.9" fill="var(--ghost-blush)"/><ellipse class="glow-pulse" cx="54.5" cy="45" rx="3.4" ry="1.9" fill="var(--ghost-blush)"/>${eyes}${mouth}${skin !== 'newyear' ? `<path d="M40 53L37.9 59L40 61.5L42.1 59L40 53Z" fill="var(--accent-sage)" opacity="0.9"/>` : ''}${accessory}</svg>`;
+}
+
+let bubbleTimer = null;
+function showGhostBubble(text) {
+  const b = document.getElementById('ghostBubble');
+  b.textContent = text; b.classList.add('show');
+  clearTimeout(bubbleTimer);
+  bubbleTimer = setTimeout(() => b.classList.remove('show'), 3000);
+}
+function triggerGhostMotion() {
+  const el = document.getElementById('homeGhostArt');
+  el.classList.remove('ghost-poke'); void el.offsetWidth; el.classList.add('ghost-poke');
+}
+function pokeGhost() {
+  triggerGhostMotion();
+  const { skin } = resolveActiveGhostSkin();
+  const lines = POKE_LINES[skin] || POKE_LINES.coffee;
+  showGhostBubble(lines[Math.floor(Math.random() * lines.length)]);
+}
+function openGhostWardrobeModal() {
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">小幽灵节日与动态衣柜</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="grid-2-fixed">
+      ${GHOST_THEMES.map(g => {
+        const on = state.ghostOverride === g.id;
+        return `<button onclick="state.ghostOverride='${g.id}'; saveState(); renderHome(); closeModal(); triggerGhostMotion();" class="subtle-row text-xs" style="text-align:left; border-color:${on ? 'var(--accent-lavender)' : 'var(--border-hairline)'}; background-color:${on ? 'var(--accent-lavender-soft)' : 'var(--bg-subtle)'}; color:${on ? 'var(--accent-lavender)' : 'var(--text-main)'};">${g.label}</button>`;
+      }).join('')}
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+
+// ==================== ONBOARDING (CLEAN GENERIC CHANNELS — NO FAKE CARD NUMBERS!) ====================
+function renderOnboarding() {
+  [1, 2, 3, 4].forEach(n => {
+    document.getElementById('ob-bar-' + n).style.backgroundColor = n <= obStep ? 'var(--accent-lavender)' : 'var(--border-hairline)';
+  });
+  const box = document.getElementById('obContent');
+
+  if (obStep === 1) {
+    const { skin } = resolveActiveGhostSkin();
+    box.innerHTML = `
+      <div style="display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px; padding-top:6px;">
+        ${getGhostSVG(skin, 118)}
+        <div class="stack-sm">
+          <div style="font-size:20px; font-weight:600;">欢迎来到幽灵记</div>
+          <div class="text-xs text-sub" style="line-height:1.7;">
+            数据<strong>100% 存在你的本机</strong>，绝不上传服务器。<br/>
+            日常随手记，坐地铁等零碎忘了记也没事，月底拖账单自动去重补齐。
+          </div>
+        </div>
+      </div>
+      <div class="stack-sm">
+        <button onclick="obStep=2; renderOnboarding()" class="btn-primary btn-tactile" style="width:100%;">开始 30 秒配置（全新空白账本）</button>
+        <button onclick="startWithDemoData()" class="text-xs text-sub" style="padding:10px;">先用示例数据逛逛</button>
+      </div>
+    `;
+  } else if (obStep === 2) {
+    // Clean generic channels only! Card last-4 digits are added later in Settings or auto-discovered from CSVs!
+    box.innerHTML = `
+      <div class="stack-md">
+        <div class="stack-sm" style="gap:4px;">
+          <div style="font-size:18px; font-weight:600;">你平时常用哪些方式付钱？</div>
+          <div class="text-xs text-sub">勾选常用渠道并选 1 个默认主力方式；具体银行卡尾号可在后续设置或导入账单时自动识别。</div>
+        </div>
+        <div class="grid-2-fixed">
+          ${state.accounts.map(a => `
+            <button onclick="toggleObAcc('${a.id}')" class="subtle-row text-xs font-medium" style="border-color:${a.enabled ? 'var(--accent-lavender)' : 'var(--border-hairline)'}; background-color:${a.enabled ? 'var(--accent-lavender-soft)' : 'var(--bg-subtle)'}; color:${a.enabled ? 'var(--accent-lavender)' : 'var(--text-muted)'};">
+              ${a.name} ${a.enabled ? '✓' : ''}
+            </button>
+          `).join('')}
+        </div>
+        <div class="stack-sm" style="padding-top:4px;">
+          <div class="text-xs text-sub">选 1 个默认主力方式（以后记账不用每次提它）：</div>
+          <div class="row-wrap">
+            ${state.accounts.filter(a => a.enabled).map(a => {
+              const def = state.defaultAccountId === a.id;
+              return `<button onclick="state.defaultAccountId='${a.id}'; renderOnboarding()" class="pill-btn" style="background-color:${def ? 'var(--accent-sage-soft)' : 'transparent'}; border-color:${def ? 'var(--accent-sage)' : 'var(--border-hairline)'}; color:${def ? 'var(--accent-sage)' : 'var(--text-sub)'};">默认用 ${a.name}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+      <div class="row-center">
+        <button onclick="obStep=1; renderOnboarding()" class="btn-ghost">上一步</button>
+        <button onclick="obStep=3; renderOnboarding()" class="btn-primary btn-tactile" style="flex:1;">下一步</button>
+      </div>
+    `;
+  } else if (obStep === 3) {
+    box.innerHTML = `
+      <div class="stack-md">
+        <div class="stack-sm" style="gap:4px;">
+          <div style="font-size:18px; font-weight:600;">存钱计划 & 发薪日</div>
+          <div class="text-xs text-sub">先锁住每月存钱目标，剩下的再算“今日安心额度”，花完也能稳存。</div>
+        </div>
+        <div class="stack-sm">
+          <div class="subtle-row row-between text-xs">
+            <span>本月到账参考基线</span>
+            <input id="obBase" type="number" value="${state.baselineIncome}" class="text-sm font-semibold tabular-nums" style="width:100px; text-align:right;" />
+          </div>
+          <div class="subtle-row row-between text-xs">
+            <span style="color:var(--accent-sage); font-weight:500;">每月计划存下</span>
+            <input id="obSave" type="number" value="${state.savingsGoal}" class="text-sm font-semibold tabular-nums" style="width:100px; text-align:right; color:var(--accent-sage);" />
+          </div>
+          <div class="subtle-row row-between text-xs">
+            <span>发薪日（每月几号）</span>
+            <input id="obPay" type="number" min="1" max="31" value="${state.payday}" class="text-sm font-semibold tabular-nums" style="width:100px; text-align:right;" />
+          </div>
+        </div>
+      </div>
+      <div class="row-center">
+        <button onclick="obStep=2; renderOnboarding()" class="btn-ghost">上一步</button>
+        <button onclick="saveObStep3()" class="btn-primary btn-tactile" style="flex:1;">下一步</button>
+      </div>
+    `;
+  } else {
+    box.innerHTML = `
+      <div class="stack-md">
+        <div class="stack-sm" style="gap:4px;">
+          <div style="font-size:18px; font-weight:600;">固定大头账单（可选）</div>
+          <div class="text-xs text-sub">房租/水电预留可交后改实付；点 + 可添停车月卡或年费会员（自动 ÷12）。</div>
+        </div>
+        <div class="subtle-row stack-sm text-xs">
+          <div class="row-between"><span>房租 / 房贷（没有填 0）</span><input id="obRentAmt" type="number" value="0" class="font-semibold tabular-nums" style="width:90px; text-align:right;" /></div>
+          <div class="row-between"><span class="text-sub">水电预留（交后可改）</span><input id="obUtilAmt" type="number" value="0" class="font-semibold tabular-nums" style="width:90px; text-align:right;" /></div>
+          <div class="row-between"><span class="text-sub">每月交租提醒日（号）</span><input id="obRentDay" type="number" min="1" max="31" placeholder="可选" class="font-semibold tabular-nums" style="width:90px; text-align:right;" /></div>
+        </div>
+
+        <div class="stack-sm">
+          ${obTempFixed.map((item, i) => `
+            <div class="subtle-row row-between text-xs" style="padding:8px 12px;">
+              <span>${item.name} <span class="text-muted">(${item.cycle === 'yearly' ? `年费¥${item.amount}÷12` : `¥${item.amount}/月`})</span></span>
+              <button onclick="obTempFixed.splice(${i},1); renderOnboarding()" class="text-muted">✕</button>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="row-center" style="gap:6px;">
+          <input id="obNewName" type="text" placeholder="如：停车月卡 / 视频年费" class="input-box" style="flex:1;" />
+          <input id="obNewAmt" type="number" placeholder="金额" class="input-box tabular-nums" style="width:74px;" />
+          <select id="obNewCycle" class="input-box" style="width:76px; padding:10px 6px;">
+            <option value="monthly">按月</option>
+            <option value="yearly">按年</option>
+          </select>
+          <button onclick="addObExtraFixed()" class="btn-primary btn-tactile" style="padding:10px 13px;">+</button>
+        </div>
+      </div>
+      <div class="row-center">
+        <button onclick="obStep=3; renderOnboarding()" class="btn-ghost">上一步</button>
+        <button onclick="finishOnboarding()" class="btn-sage btn-tactile" style="flex:1;">完成，开始记账</button>
+      </div>
+    `;
+  }
+}
+
+function toggleObAcc(id) {
+  const acc = state.accounts.find(a => a.id === id);
+  const enabledCnt = state.accounts.filter(a => a.enabled).length;
+  if (acc.enabled && enabledCnt <= 1) { showToast('至少保留 1 个常用方式'); return; }
+  acc.enabled = !acc.enabled;
+  if (state.defaultAccountId === id && !acc.enabled) state.defaultAccountId = state.accounts.find(a => a.enabled).id;
+  renderOnboarding();
+}
+function saveObStep3() {
+  const b = parseFloat(document.getElementById('obBase').value);
+  const s = parseFloat(document.getElementById('obSave').value);
+  const p = parseInt(document.getElementById('obPay').value);
+  if (b > 0) state.baselineIncome = b;
+  if (!isNaN(s) && s >= 0) state.savingsGoal = s;
+  if (p >= 1 && p <= 31) state.payday = p;
+  obStep = 4; renderOnboarding();
+}
+function addObExtraFixed() {
+  const name = document.getElementById('obNewName').value.trim();
+  const amount = parseFloat(document.getElementById('obNewAmt').value);
+  const cycle = document.getElementById('obNewCycle').value;
+  if (!name || !amount || amount <= 0) { showToast('填好名称和金额点 + 即可'); return; }
+  obTempFixed.push({ id: 'f_' + Date.now(), name, amount, utilityReserve: 0, cycle, dueDay: null, paidThisMonth: false });
+  renderOnboarding();
+}
+function finishOnboarding() {
+  const rAmt = parseFloat(document.getElementById('obRentAmt').value) || 0;
+  const uAmt = parseFloat(document.getElementById('obUtilAmt').value) || 0;
+  const rDay = parseInt(document.getElementById('obRentDay').value) || null;
+  state.fixedBills = [];
+  if (rAmt > 0 || uAmt > 0) {
+    state.fixedBills.push({ id: 'f_rent', name: uAmt > 0 ? '房租（含水电预留）' : '房租 / 房贷', amount: rAmt, utilityReserve: uAmt, cycle: 'monthly', dueDay: rDay, paidThisMonth: false });
+  }
+  if (obTempFixed.length > 0) {
+    state.fixedBills = state.fixedBills.concat(obTempFixed);
+    obTempFixed = [];
+  }
+  state.onboarded = true;
+  saveState(); renderAll();
+  setTimeout(() => showGhostBubble('准备好啦，随时记账或导入账单吧'), 300);
+}
+
+// ==================== METRICS ====================
+function getFixedMonthlyCost(b) {
+  const base = b.cycle === 'yearly' ? (Number(b.amount || 0) / 12) : Number(b.amount || 0);
+  return base + Number(b.utilityReserve || 0);
+}
+
+function getMetrics() {
+  const fixedTotal = state.fixedBills.reduce((s, b) => s + getFixedMonthlyCost(b), 0);
+  const nowMonthPrefix = getTodayISO().slice(0, 7);
+  const expenses = state.transactions.filter(t => t.kind === 'expense');
+  const monthExpenses = expenses.filter(t => t.date.startsWith(nowMonthPrefix));
+  const spentTotal = (monthExpenses.length ? monthExpenses : expenses).reduce((s, t) => s + Number(t.amount || 0), 0);
+  const disposable = state.baselineIncome - fixedTotal - Number(state.savingsGoal || 0) - spentTotal;
+
+  const today = new Date().getDate();
+  let daysToPayday = state.payday - today;
+  if (daysToPayday <= 0) daysToPayday += 30;
+  const dailySafe = Math.max(0, disposable / Math.max(1, daysToPayday));
+
+  const todayStr = getTodayISO();
+  const todaySpent = expenses.filter(t => t.date.startsWith(todayStr)).reduce((s, t) => s + t.amount, 0);
+
+  const computedAccounts = state.accounts.filter(a => a.enabled).map(acc => {
+    if (acc.type === 'liquid') {
+      let bal = Number(acc.initialBalance || 0);
+      state.transactions.forEach(t => {
+        if (t.kind === 'expense' && t.accountId === acc.id) bal -= t.amount;
+        if (t.kind === 'transfer') {
+          if (t.fromAccountId === acc.id) bal -= t.amount;
+          if (t.toAccountId === acc.id) bal += t.amount;
+        }
+      });
+      return { ...acc, currentValue: bal };
+    } else {
+      let debt = Number(acc.initialDebt || 0);
+      state.transactions.forEach(t => {
+        if (t.kind === 'expense' && t.accountId === acc.id) debt += t.amount;
+        if (t.kind === 'transfer' && t.toAccountId === acc.id) debt -= t.amount;
+      });
+      return { ...acc, currentValue: Math.max(0, debt) };
+    }
+  });
+
+  const liquidAccounts = computedAccounts.filter(a => a.type === 'liquid');
+  const creditAccounts = computedAccounts.filter(a => a.type === 'credit');
+  const liquidTotal = liquidAccounts.reduce((s, a) => s + a.currentValue, 0);
+  const creditTotal = creditAccounts.reduce((s, a) => s + a.currentValue, 0);
+  const netAssets = liquidTotal - creditTotal;
+
+  const upcomingList = [];
+  state.fixedBills.filter(b => !b.paidThisMonth && b.dueDay).forEach(b => {
+    let diff = b.dueDay - today; if (diff < 0) diff += 30;
+    if (diff <= 7) upcomingList.push({ type: 'fixed', id: b.id, title: b.name, daysUntil: diff, amount: b.amount, utilityReserve: b.utilityReserve });
+  });
+  creditAccounts.filter(c => c.currentValue > 0 && c.dueDay).forEach(c => {
+    let diff = c.dueDay - today; if (diff < 0) diff += 30;
+    if (diff <= 7) upcomingList.push({ type: 'credit', id: c.id, title: `${getAccLabel(c)} 还款`, daysUntil: diff, amount: c.currentValue });
+  });
+  upcomingList.sort((a, b) => a.daysUntil - b.daysUntil);
+
+  return { fixedTotal, spentTotal, disposable, daysToPayday, dailySafe, todaySpent, liquidAccounts, creditAccounts, liquidTotal, creditTotal, netAssets, upcoming: upcomingList[0] || null };
+}
+
+// ==================== QUICK PARSER & VOICE ====================
+function matchAccountFromText(raw) {
+  for (const a of state.accounts.filter(x => x.enabled)) {
+    if (a.last4 && raw.includes(a.last4)) return a;
+    if (raw.includes(a.name.slice(0, 2))) return a;
+  }
+  if (/信用卡|花呗/.test(raw)) return state.accounts.find(a => a.type === 'credit' && a.enabled);
+  if (/微信/.test(raw)) return state.accounts.find(a => a.name.includes('微信') && a.enabled);
+  if (/支付宝/.test(raw)) return state.accounts.find(a => a.name.includes('支付宝') && a.enabled);
+  return null;
+}
+
+function parseQuickInput(text) {
+  const raw = text.trim();
+  if (!raw) return null;
+  const amtMatch = raw.match(/(\d+(?:\.\d{1,2})?)/);
+  const amount = amtMatch ? parseFloat(amtMatch[1]) : 0;
+
+  if (/转到|转给|转|提现|还信用卡|还款/.test(raw)) {
+    const enabled = state.accounts.filter(a => a.enabled);
+    let fromAcc = enabled.find(a => a.type === 'liquid') || enabled[0];
+    let toAcc = enabled.find(a => a.type === 'credit') || enabled[1] || enabled[0];
+    if (/转/.test(raw)) {
+      const [l, r] = raw.split(/转到|转给|转/);
+      const f = matchAccountFromText(l || ''), t = matchAccountFromText(r || '');
+      if (f) fromAcc = f;
+      if (t) toAcc = t;
+    } else if (/还/.test(raw)) {
+      const f = matchAccountFromText(raw.split('还')[0] || '');
+      if (f && f.type === 'liquid') fromAcc = f;
+      const cc = enabled.find(a => a.type === 'credit');
+      if (cc) toAcc = cc;
+    }
+    return { kind: 'transfer', amount, fromAccount: fromAcc, toAccount: toAcc, merchant: toAcc?.type === 'credit' ? '还信用卡（内部转账）' : '账户间内部转账' };
+  }
+
+  const matchedAcc = matchAccountFromText(raw) || state.accounts.find(a => a.id === state.defaultAccountId) || state.accounts.find(a => a.enabled) || state.accounts[0];
+  let category = '其他';
+  if (/咖啡|瑞幸|星巴克|奶茶|拿铁/.test(raw)) category = '咖啡';
+  else if (/超市|盒马|山姆|永辉|沃尔玛|买菜/.test(raw)) category = '超市';
+  else if (/饭|面|火锅|外卖|麻辣烫|沙拉|吃/.test(raw)) category = '餐饮';
+  else if (/打车|滴滴|地铁|乘车码|公交|停车/.test(raw)) category = '通勤';
+  else if (/买|衣|卫衣|鞋|淘宝|京东|盲盒|手办/.test(raw)) category = '购物';
+  else if (/电影|游戏|steam/.test(raw)) category = '娱乐';
+
+  const isEssential = state.learnedRules.essentialMerchants.some(kw => raw.includes(kw)) || ['超市', '通勤', '咖啡'].includes(category);
+  let feeling = draftFeelingOverride;
+  if (!feeling) {
+    if (isEssential) feeling = 'essential';
+    else if (/开心|超值|值得|好吃|喜欢/.test(raw)) feeling = 'happy';
+    else if (/加班|累|委屈|解压|深夜|哄/.test(raw)) feeling = 'treat';
+    else feeling = 'neutral';
+  }
+
+  let merchant = raw.replace(/(\d+(?:\.\d{1,2})?)\s*(元|块)?/g, '').replace(/支付宝|微信|信用卡|储蓄卡|花了/g, '').replace(/^[刚今天刚才晚上中午早上]+/, '').replace(/[，,。！!]+/g, ' ').trim();
+  if (!merchant || merchant.length < 2) merchant = category + '消费';
+  if (merchant.length > 16) merchant = merchant.slice(0, 16) + '…';
+  return { kind: 'expense', amount, account: matchedAcc, category, feeling, merchant };
+}
+
+function previewQuickParse() {
+  const val = document.getElementById('quickInput').value;
+  const box = document.getElementById('quickPreview');
+  const guardBox = document.getElementById('gentleGuardBanner');
+  const p = parseQuickInput(val);
+  if (!p || !p.amount) { box.classList.add('hidden'); guardBox.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  if (p.kind === 'transfer') {
+    document.getElementById('draftFeelingBtn').classList.add('hidden');
+    guardBox.classList.add('hidden');
+    document.getElementById('quickPreviewTags').innerHTML = `
+      <span style="padding:2px 8px; border-radius:999px; background-color:var(--accent-lavender-soft); color:var(--accent-lavender); font-weight:500;">⇄ 内部转账</span>
+      <span class="font-semibold tabular-nums">¥${p.amount.toFixed(2)}</span>
+      <span class="text-sub">${getAccLabel(p.fromAccount)} → ${getAccLabel(p.toAccount)}</span>
+    `;
+  } else {
+    document.getElementById('draftFeelingBtn').classList.remove('hidden');
+    const f = FEELINGS.find(x => x.id === p.feeling) || FEELINGS[0];
+    document.getElementById('quickPreviewTags').innerHTML = `
+      <span class="font-semibold tabular-nums">¥${p.amount.toFixed(2)}</span>
+      <span class="text-sub">${p.merchant}</span>
+      <span style="padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub);">${getAccLabel(p.account)}</span>
+      <span style="padding:2px 8px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;">${f.label}</span>
+    `;
+    const th = Number(state.guardThreshold || 150);
+    const hitGuard = state.learnedRules.guardCategories.find(g => g.category === p.category && p.amount >= th);
+    if (hitGuard) {
+      guardBox.classList.remove('hidden');
+      document.getElementById('gentleGuardText').textContent = `轻提醒：你之前在「${hitGuard.category}」类有过吃灰记录，这次超过总阈值 ¥${th}，确定喜欢吗？`;
+    } else guardBox.classList.add('hidden');
+  }
+}
+
+function cycleDraftFeeling() {
+  const cur = draftFeelingOverride || parseQuickInput(document.getElementById('quickInput').value)?.feeling || 'neutral';
+  draftFeelingOverride = FEELINGS[(FEELINGS.findIndex(x => x.id === cur) + 1) % FEELINGS.length].id;
+  previewQuickParse();
+}
+
+function handleQuickSubmit() {
+  const input = document.getElementById('quickInput');
+  const p = parseQuickInput(input.value);
+  if (!p || p.amount <= 0) { showToast('需要包含金额哦，比如“吃面 28”'); return; }
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${getTodayISO()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  if (p.kind === 'transfer') {
+    state.transactions.unshift({ id: 'tr_' + Date.now(), kind: 'transfer', date: dateStr, merchant: p.merchant, amount: p.amount, fromAccountId: p.fromAccount.id, toAccountId: p.toAccount.id });
+    showGhostBubble('内部转账已更新两边余额 ⇄');
+  } else {
+    state.transactions.unshift({ id: 't_' + Date.now(), kind: 'expense', date: dateStr, merchant: p.merchant, amount: p.amount, category: p.category, accountId: p.account.id, feeling: p.feeling, reflection: null });
+    showGhostBubble(`已记入 ${getAccLabel(p.account)}`);
+  }
+  input.value = ''; draftFeelingOverride = null;
+  document.getElementById('quickPreview').classList.add('hidden');
+  document.getElementById('gentleGuardBanner').classList.add('hidden');
+  saveState(); renderAll(); triggerGhostMotion();
+}
+
+function toggleVoiceInput() {
+  const btn = document.getElementById('voiceBtn');
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (isRecording && recognition) { recognition.stop(); isRecording = false; btn.classList.remove('mic-recording'); return; }
+  if (!SpeechRec) { showToast('当前浏览器不支持原生语音识别，可直接用手机输入法语音键'); return; }
+  try {
+    recognition = new SpeechRec(); recognition.lang = 'zh-CN'; isRecording = true;
+    btn.classList.add('mic-recording');
+    recognition.onresult = (e) => { document.getElementById('quickInput').value = e.results[0][0].transcript; previewQuickParse(); };
+    recognition.onend = () => { isRecording = false; btn.classList.remove('mic-recording'); };
+    recognition.start();
+  } catch (e) { showToast('无法启动麦克风，请直接打字'); }
+}
+
+// ==================== REAL WECHAT / ALIPAY / BANK CSV PARSER ====================
+function handleFileDrop(e) { e.preventDefault(); document.getElementById('dropZone').style.borderColor = 'var(--border-strong)'; if (e.dataTransfer.files?.length) processUploadedFiles(Array.from(e.dataTransfer.files)); }
+function handleFileSelect(e) { if (e.target.files?.length) { processUploadedFiles(Array.from(e.target.files)); e.target.value = ''; } }
+
+function decodeSmartBuffer(buf) {
+  const utf8 = new TextDecoder('utf-8').decode(buf);
+  if (/交易时间|交易创建时间|记账日期|交易对方|金额|商品/i.test(utf8)) return utf8;
+  try { return new TextDecoder('gb18030').decode(buf); } catch (e) { return utf8; }
+}
+
+async function readFileSmartEncoding(file) {
+  return decodeSmartBuffer(await file.arrayBuffer());
+}
+
+function splitCSVLine(line) {
+  const res = []; let cur = '', inQ = false;
+  for (const ch of line) {
+    if (ch === '"') inQ = !inQ;
+    else if (ch === ',' && !inQ) { res.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+// Pure JS zero-CDN ZIP reader (used for both .xlsx Excel bills and unencrypted .zip archives)
+async function unzipEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd === -1) return { encrypted: false, entries: [] };
+  const cdOffset = view.getUint32(eocd + 16, true);
+  const totalEntries = view.getUint16(eocd + 10, true);
+  let ptr = cdOffset;
+  let hasEncrypted = false;
+  const entries = [];
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) break;
+    const flags = view.getUint16(ptr + 8, true);
+    const method = view.getUint16(ptr + 10, true);
+    const compSize = view.getUint32(ptr + 20, true);
+    const nameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localOffset = view.getUint32(ptr + 42, true);
+    const name = new TextDecoder('utf-8').decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+    ptr += 46 + nameLen + extraLen + commentLen;
+
+    if (flags & 1) { hasEncrypted = true; continue; }
+    if (name.endsWith('/')) continue;
+
+    const lNameLen = view.getUint16(localOffset + 26, true);
+    const lExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const compBytes = bytes.subarray(dataStart, dataStart + compSize);
+
+    let dataBuf = null;
+    if (method === 0) {
+      dataBuf = compBytes.slice().buffer;
+    } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+      try {
+        const ds = new DecompressionStream('deflate-raw');
+        dataBuf = await new Response(new Blob([compBytes]).stream().pipeThrough(ds)).arrayBuffer();
+      } catch (e) {}
+    }
+    if (dataBuf) entries.push({ name, data: dataBuf });
+  }
+  return { encrypted: hasEncrypted, entries };
+}
+
+function colRefToIndex(ref) {
+  const letters = (ref || '').replace(/\d+/g, '');
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  return Math.max(0, idx - 1);
+}
+
+function parseExcelDateIfSerial(val) {
+  const s = String(val || '').trim();
+  if (/^\d{5}(\.\d+)?$/.test(s)) {
+    const num = parseFloat(s);
+    if (num > 30000 && num < 60000) {
+      const d = new Date(Math.round((num - 25569) * 86400 * 1000));
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+    }
+  }
+  return s;
+}
+
+async function parseXLSXBuffer(arrayBuffer, fileName) {
+  const { entries } = await unzipEntries(arrayBuffer);
+  const ssEntry = entries.find(e => /xl\/sharedStrings\.xml$/i.test(e.name));
+  const sheetEntry = entries.find(e => /xl\/worksheets\/sheet1\.xml$/i.test(e.name)) || entries.find(e => /xl\/worksheets\/sheet\d+\.xml$/i.test(e.name));
+  if (!sheetEntry) return [];
+
+  const parser = new DOMParser();
+  const sharedStrings = [];
+  if (ssEntry) {
+    const ssDoc = parser.parseFromString(new TextDecoder('utf-8').decode(ssEntry.data), 'application/xml');
+    ssDoc.querySelectorAll('si').forEach(si => {
+      const txt = Array.from(si.querySelectorAll('t')).map(t => t.textContent).join('');
+      sharedStrings.push(txt);
+    });
+  }
+
+  const sheetDoc = parser.parseFromString(new TextDecoder('utf-8').decode(sheetEntry.data), 'application/xml');
+  const rows = [];
+  sheetDoc.querySelectorAll('row').forEach(rowEl => {
+    const rowArr = [];
+    rowEl.querySelectorAll('c').forEach(c => {
+      const idx = colRefToIndex(c.getAttribute('r'));
+      const type = c.getAttribute('t');
+      let val = '';
+      if (type === 's') {
+        const v = c.querySelector('v');
+        val = v ? (sharedStrings[parseInt(v.textContent, 10)] || '') : '';
+      } else if (type === 'inlineStr') {
+        val = Array.from(c.querySelectorAll('t')).map(t => t.textContent).join('');
+      } else {
+        const v = c.querySelector('v');
+        val = v ? v.textContent : '';
+      }
+      rowArr[idx] = val.trim();
+    });
+    if (rowArr.some(x => x)) rows.push(rowArr.map(x => x || ''));
+  });
+  return parseBillRows(rows, fileName);
+}
+
+function parseBillCSVText(text, fileName) {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim());
+  const rows = lines.map(splitCSVLine);
+  return parseBillRows(rows, fileName);
+}
+
+function parseBillRows(rows, fileName) {
+  let headerIdx = -1, fileChannel = '储蓄卡';
+  for (let i = 0; i < Math.min(rows.length, 35); i++) {
+    const joined = rows[i].join(',');
+    if (/交易时间|交易创建时间|付款时间/.test(joined) && /金额|交易对方|商品/.test(joined)) {
+      headerIdx = i;
+      fileChannel = /微信|支付方式/.test(joined) && !/收\/付款方式/.test(joined) ? '微信支付' : '支付宝';
+      break;
+    }
+    if (/日期|时间/.test(joined) && /金额|支出/.test(joined)) {
+      headerIdx = i;
+      fileChannel = /微信/.test(fileName) ? '微信支付' : (/支付宝/.test(fileName) ? '支付宝' : '储蓄卡');
+      break;
+    }
+  }
+  if (headerIdx === -1) return [];
+  const h = rows[headerIdx];
+  const iTime = h.findIndex(x => /交易时间|交易创建时间|付款时间|记账日期|日期|时间/.test(x));
+  const iPeer = h.findIndex(x => /交易对方|商户|摘要/.test(x));
+  const iItem = h.findIndex(x => /商品|说明/.test(x));
+  const iDir  = h.findIndex(x => /收\/支|收支/.test(x));
+  const iAmt  = h.findIndex(x => /金额|支出/.test(x));
+  const iPay  = h.findIndex(x => /支付方式|收\/付款方式/.test(x));
+  const iStat = h.findIndex(x => /状态/.test(x));
+
+  const out = [];
+  for (let i = headerIdx + 1; i < rows.length; i++) {
+    const c = rows[i];
+    if (c.length < 3) continue;
+    const timeStr = parseExcelDateIfSerial(c[iTime] || '').replace(/\//g, '-').slice(0, 16);
+    if (!/\d{4}-\d{1,2}-\d{1,2}/.test(timeStr)) continue;
+    const status = iStat >= 0 ? (c[iStat] || '') : '';
+    if (/关闭|失败|已全额退款/.test(status)) continue;
+    const dir = iDir >= 0 ? (c[iDir] || '') : '支出';
+    if (/^收入$/.test(dir)) continue;
+
+    const amount = Math.abs(parseFloat((c[iAmt] || '').replace(/[¥￥,\s]/g, '')));
+    if (!amount || isNaN(amount)) continue;
+
+    const peer = iPeer >= 0 ? (c[iPeer] || '') : '';
+    const item = iItem >= 0 ? (c[iItem] || '') : '';
+    let merchant = peer || item || '消费记录';
+    if (item && item !== '/' && item !== peer && merchant.length < 10) merchant = `${peer}·${item}`;
+    merchant = merchant.slice(0, 22);
+
+    const payMethod = iPay >= 0 ? (c[iPay] || fileChannel) : fileChannel;
+    out.push({ date: timeStr, merchant, amount, payMethod, dir, fileChannel });
+  }
+  return out;
+}
+
+function extractLast4(str) {
+  const m = (str || '').match(/[\(（]?(\d{4})[\)）]?\D*$/);
+  return m ? m[1] : '';
+}
+
+function resolveOrAutoCreateAccount(payMethod, fileChannel) {
+  const last4 = extractLast4(payMethod);
+  if (last4) {
+    const existing = state.accounts.find(a => a.last4 === last4);
+    if (existing) return existing;
+    const isCredit = /信用|贷记|花呗/.test(payMethod);
+    const bankMatch = payMethod.match(/(招商|工商|建设|农业|中国|交通|浦发|中信|光大|民生|广发|平安|兴业|邮储|北京|上海|宁波)银行?/);
+    const bankName = bankMatch ? bankMatch[1] + (isCredit ? '信用卡' : '储蓄卡') : (isCredit ? '信用卡' : '银行卡');
+    const newAcc = { id: 'acc_' + last4 + '_' + Date.now(), name: bankName, last4, type: isCredit ? 'credit' : 'liquid', enabled: true, initialBalance: 0, initialDebt: 0, dueDay: isCredit ? 22 : null, bindNote: fileChannel === '微信支付' && isCredit ? '微信绑卡' : '', verifiedAt: null };
+    state.accounts.push(newAcc);
+    if (!state.learnedRules.selfCardLast4s.includes(last4)) state.learnedRules.selfCardLast4s.push(last4);
+    return newAcc;
+  }
+  const byName = state.accounts.find(a => a.enabled && (payMethod.includes(a.name.slice(0, 2)) || fileChannel.includes(a.name.slice(0, 2))));
+  return byName || state.accounts.find(a => a.id === state.defaultAccountId) || state.accounts[0];
+}
+
+function runSmartImportAnalysis(rawRecords) {
+  const uncertain = [], highlights = [], normals = [];
+  for (const rec of rawRecords) {
+    const last4 = extractLast4(rec.merchant) || extractLast4(rec.payMethod);
+
+    // Layer 1: Internal transfer / repayment detection
+    if (/提现|充值|余额宝|零钱通|还信用卡|信用卡还款|不计收支|转入零钱通/.test(rec.merchant + rec.dir)) {
+      highlights.push({ ...rec, reason: '识别为内部资金流转（不计入消费）' });
+      continue;
+    }
+    if (/转账|互转/.test(rec.merchant) && last4) {
+      if (state.learnedRules.selfCardLast4s.includes(last4)) {
+        highlights.push({ ...rec, reason: `尾号 (${last4}) 在自有卡记忆中 → 自动归为内部转账` });
+        continue;
+      } else {
+        uncertain.push({ id: 'u_' + Math.random().toString(36).slice(2, 7), type: 'self_card', last4, rec, question: `发现尾号 (${last4}) 的转账「${rec.merchant} · ¥${rec.amount}」— 这是你自己的卡（算内部转账）还是付给别人？`, resolved: null });
+        continue;
+      }
+    }
+
+    // Layer 2: Same-day same-amount dedup against existing records
+    const dup = state.transactions.find(t => t.kind === 'expense' && Math.abs(t.amount - rec.amount) < 0.01 && t.date.slice(0, 10) === rec.date.slice(0, 10));
+    if (dup) {
+      highlights.push({ ...rec, reason: `与已记「${dup.merchant}」同日同金额，已自动合并去重` });
+      continue;
+    }
+
+    // Layer 3: Large supermarket / wholesale 1-time confirmation
+    if (rec.amount >= 300 && /山姆|开市客|Costco|大润发|麦德龙/.test(rec.merchant)) {
+      const kw = rec.merchant.slice(0, 2);
+      if (state.learnedRules.essentialMerchants.includes(kw)) {
+        normals.push({ ...rec, category: '超市', feeling: 'essential', note: '记忆白名单→刚需' });
+        continue;
+      } else {
+        uncertain.push({ id: 'u_' + Math.random().toString(36).slice(2, 7), type: 'essential_merchant', keyword: kw, rec, question: `「${rec.merchant} · ¥${rec.amount}」金额较大 — 以后把「${kw}」永久归为日常刚需（免 7 天回看）吗？`, resolved: null });
+        continue;
+      }
+    }
+
+    const cat = /乘车码|地铁|公交|滴滴|高德|停车/.test(rec.merchant) ? '通勤' : (/咖啡|瑞幸|星巴克|奶茶/.test(rec.merchant) ? '咖啡' : (/超市|盒马|永辉|沃尔玛/.test(rec.merchant) ? '超市' : (/美团|饿了么|火锅|餐|饭|面/.test(rec.merchant) ? '餐饮' : (/淘宝|京东|拼多多|服饰/.test(rec.merchant) ? '购物' : '其他'))));
+    const isEss = state.learnedRules.essentialMerchants.some(kw => rec.merchant.includes(kw)) || ['通勤', '超市', '咖啡'].includes(cat);
+    normals.push({ ...rec, category: cat, feeling: isEss ? 'essential' : 'neutral' });
+  }
+  stagingResult = { uncertain, highlights, normals };
+  renderImportStaging();
+  renderNav();
+}
+
+async function processUploadedFiles(files) {
+  let all = [];
+  let sawEncryptedZip = false;
+  for (const f of files) {
+    const lower = (f.name || '').toLowerCase();
+    if (lower.endsWith('.xlsx')) {
+      const buf = await f.arrayBuffer();
+      all = all.concat(await parseXLSXBuffer(buf, f.name));
+    } else if (lower.endsWith('.zip')) {
+      const buf = await f.arrayBuffer();
+      const { encrypted, entries } = await unzipEntries(buf);
+      if (encrypted) sawEncryptedZip = true;
+      for (const ent of entries) {
+        const ename = ent.name.toLowerCase();
+        if (ename.endsWith('.xlsx')) all = all.concat(await parseXLSXBuffer(ent.data, ent.name));
+        else if (ename.endsWith('.csv') || ename.endsWith('.txt')) all = all.concat(parseBillCSVText(decodeSmartBuffer(ent.data), ent.name));
+      }
+    } else {
+      const text = await readFileSmartEncoding(f);
+      all = all.concat(parseBillCSVText(text, f.name));
+    }
+  }
+  if (!all.length) {
+    if (sawEncryptedZip) {
+      showToast('检测到加密 ZIP：请先在手机「文件管理」用微信/支付宝的 6 位密码解压出 .xlsx 或 .csv 再选入');
+    } else {
+      showToast('未识别到标准账单行，请确认选入的是微信/支付宝/银行的 .xlsx 或 .csv 文件');
+    }
+    return;
+  }
+  runSmartImportAnalysis(all);
+  showToast(`已解析 ${all.length} 条流水，请核对预览`);
+}
+
+function runMockMultiChannelImport() {
+  runSmartImportAnalysis([
+    { date: `${getTodayISO()} 08:15`, merchant: '微信乘车码 · 地铁通勤', amount: 5, payMethod: '微信零钱', dir: '支出', fileChannel: '微信支付' },
+    { date: `${getTodayISO()} 11:20`, merchant: '跨行转账至工行卡(3045)', amount: 4200, payMethod: '招商银行储蓄卡(8821)', dir: '支出', fileChannel: '储蓄卡' },
+    { date: `${shiftDaysISO(-1)} 16:40`, merchant: '山姆会员商店（家庭日用）', amount: 580, payMethod: '招商银行信用卡(6619)', dir: '支出', fileChannel: '微信支付' }
+  ]);
+}
+
+function resolveUncertain(uId, choice) {
+  const u = stagingResult.uncertain.find(x => x.id === uId); if (!u) return;
+  u.resolved = choice;
+  if (u.type === 'self_card' && choice === 'self') {
+    if (!state.learnedRules.selfCardLast4s.includes(u.last4)) state.learnedRules.selfCardLast4s.push(u.last4);
+    saveState(); renderMemoryChips(); showToast(`已记住尾号 (${u.last4}) 为自有卡`);
+  } else if (u.type === 'essential_merchant' && choice === 'essential') {
+    if (!state.learnedRules.essentialMerchants.includes(u.keyword)) state.learnedRules.essentialMerchants.push(u.keyword);
+    saveState(); renderMemoryChips(); showToast(`已将「${u.keyword}」加入刚需白名单`);
+  }
+  renderImportStaging(); renderNav();
+}
+
+function renderImportStaging() {
+  const box = document.getElementById('importStaging');
+  if (!stagingResult) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const pendingUnc = stagingResult.uncertain.filter(u => !u.resolved);
+  document.getElementById('statDedup').textContent = stagingResult.highlights.length + stagingResult.uncertain.filter(u => u.resolved === 'self').length;
+  document.getElementById('statUncertain').textContent = pendingUnc.length;
+  const addedUnc = stagingResult.uncertain.filter(u => u.resolved && u.resolved !== 'self').length;
+  document.getElementById('statFinal').textContent = stagingResult.normals.length + addedUnc;
+
+  const uBox = document.getElementById('uncertainBox');
+  if (stagingResult.uncertain.length > 0) {
+    uBox.classList.remove('hidden');
+    document.getElementById('uncertainList').innerHTML = stagingResult.uncertain.map(u => {
+      if (u.resolved) return `<div class="card card-sm row-between text-xs" style="padding:10px 12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:var(--accent-sage);"><span>✓ 已确认：${u.rec.merchant}</span><span>${u.resolved === 'self' ? '内部转账' : (u.resolved === 'essential' ? '永久刚需' : '普通支出')}</span></div>`;
+      if (u.type === 'self_card') {
+        return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','self')" class="btn-primary btn-tactile" style="padding:6px 12px; font-size:12px;">是我的卡（记住，算内部转账）</button><button onclick="resolveUncertain('${u.id}','expense')" class="btn-ghost" style="padding:6px 10px;">付给别人（算支出）</button></div></div>`;
+      }
+      return `<div class="card card-sm stack-sm text-xs" style="padding:12px; border-color:var(--accent-amber);"><div>${u.question}</div><div class="row-wrap"><button onclick="resolveUncertain('${u.id}','essential')" class="btn-sage btn-tactile" style="padding:6px 12px; font-size:12px;">是的，永久记为刚需</button><button onclick="resolveUncertain('${u.id}','normal')" class="btn-ghost" style="padding:6px 10px;">算普通消费</button></div></div>`;
+    }).join('');
+  } else uBox.classList.add('hidden');
+
+  document.getElementById('stagingHighlightList').innerHTML = stagingResult.highlights.map(h => `<div class="card card-sm row-between text-xs" style="padding:10px 12px;"><div style="min-width:0;"><div class="font-medium truncate">${h.merchant}</div><div class="text-2xs" style="color:var(--accent-lavender);">${h.reason}</div></div><span class="tabular-nums text-muted">¥${h.amount.toFixed(0)}</span></div>`).join('');
+  document.getElementById('stagingNormalList').innerHTML = stagingResult.normals.map(n => `<div class="card card-sm row-between text-xs" style="padding:8px 12px;"><span class="truncate">${n.merchant} <span class="text-muted">· ${n.category}</span></span><span class="font-medium tabular-nums">¥${n.amount.toFixed(2)}</span></div>`).join('');
+}
+
+function cancelImportStaging() { stagingResult = null; renderImportStaging(); renderNav(); }
+function commitImportStaging() {
+  if (!stagingResult) return;
+  let added = 0;
+  stagingResult.normals.forEach(n => {
+    const acc = resolveOrAutoCreateAccount(n.payMethod, n.fileChannel);
+    state.transactions.unshift({ id: 'imp_' + Date.now() + Math.random().toString(36).slice(2, 6), kind: 'expense', date: n.date, merchant: n.merchant, amount: n.amount, category: n.category, accountId: acc.id, feeling: n.feeling, reflection: null });
+    added++;
+  });
+  stagingResult.uncertain.forEach(u => {
+    if (u.resolved === 'essential' || u.resolved === 'normal' || u.resolved === 'expense') {
+      const acc = resolveOrAutoCreateAccount(u.rec.payMethod, u.rec.fileChannel);
+      state.transactions.unshift({ id: 'imp_' + Date.now() + Math.random().toString(36).slice(2, 6), kind: 'expense', date: u.rec.date, merchant: u.rec.merchant, amount: u.rec.amount, category: u.type === 'essential_merchant' ? '超市' : '其他', accountId: acc.id, feeling: u.resolved === 'essential' ? 'essential' : 'neutral', reflection: null });
+      added++;
+    }
+  });
+  stagingResult = null; saveState(); renderImportStaging(); renderAll(); switchTab('ledger');
+  showToast(`已入账 ${added} 笔，自动识别的卡尾号已同步到资产页`);
+}
+
+function renderMemoryChips() {
+  const chips = [];
+  state.learnedRules.selfCardLast4s.forEach(l4 => chips.push({ label: `自有卡尾号 (${l4})`, remove: () => { state.learnedRules.selfCardLast4s = state.learnedRules.selfCardLast4s.filter(x => x !== l4); } }));
+  state.learnedRules.essentialMerchants.forEach(kw => chips.push({ label: `「${kw}」→ 刚需`, remove: () => { state.learnedRules.essentialMerchants = state.learnedRules.essentialMerchants.filter(x => x !== kw); } }));
+  const th = Number(state.guardThreshold || 150);
+  state.learnedRules.guardCategories.forEach(g => chips.push({ label: `「${g.category}」≥¥${th} 轻提醒`, remove: () => { state.learnedRules.guardCategories = state.learnedRules.guardCategories.filter(x => x.category !== g.category); } }));
+  document.getElementById('memoryCountBadge').textContent = `${chips.length} 条记忆`;
+  document.getElementById('memoryChips').innerHTML = chips.map((c, idx) => `<span class="pill-btn" style="background-color:var(--bg-subtle); color:var(--text-sub); display:inline-flex; align-items:center; gap:6px;">${c.label}<button onclick="removeMemoryChip(${idx})" style="opacity:0.6;">✕</button></span>`).join('');
+  window._memRemovers = chips.map(c => c.remove);
+}
+function removeMemoryChip(idx) { if (window._memRemovers?.[idx]) { window._memRemovers[idx](); saveState(); renderMemoryChips(); } }
+
+// ==================== BACKUP & RESTORE (JSON) ====================
+function exportBackupJSON() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `ghost-ledger-backup-${getTodayISO()}.json`;
+  a.click(); URL.revokeObjectURL(url);
+  showToast('已导出本地 JSON 备份文件');
+}
+function importBackupJSON(e) {
+  const file = e.target.files?.[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.transactions)) {
+        state = parsed; saveState(); renderAll(); showToast('已从备份成功恢复数据 ✓');
+      } else showToast('备份文件格式不正确');
+    } catch (err) { showToast('解析备份文件失败'); }
+  };
+  reader.readAsText(file); e.target.value = '';
+}
+
+// ==================== MODALS ====================
+function openPlanModal() {
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">本月基线 & 存钱目标</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="stack-sm text-xs">
+      <label class="text-sub">本月实际到账基线（元）</label>
+      <input id="mBase" type="number" value="${state.baselineIncome}" class="input-box font-semibold tabular-nums" />
+      <label style="color:var(--accent-sage);">每月计划存下（元）</label>
+      <input id="mSave" type="number" value="${state.savingsGoal}" class="input-box font-semibold tabular-nums" style="color:var(--accent-sage);" />
+    </div>
+    <div class="row-center" style="justify-content:flex-end;">
+      <button onclick="closeModal()" class="btn-ghost">取消</button>
+      <button onclick="const b=parseFloat(document.getElementById('mBase').value),s=parseFloat(document.getElementById('mSave').value); if(b>0) state.baselineIncome=b; if(!isNaN(s)&&s>=0) state.savingsGoal=s; saveState(); renderAll(); closeModal(); showToast('安心额度已更新');" class="btn-primary btn-tactile">保存</button>
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+
+function openTransferModal(presetToId = null, presetAmt = '') {
+  const liquids = state.accounts.filter(a => a.enabled && a.type === 'liquid');
+  const allAccs = state.accounts.filter(a => a.enabled);
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">${presetToId ? '还信用卡（内部转账）' : '记一笔内部转账'}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="text-xs text-sub">只调整两边余额/待还，绝不重复计入本月消费。</div>
+    <div class="row-center">
+      <select id="trFrom" class="input-box" style="flex:1;">${liquids.map(a => `<option value="${a.id}">${getAccLabel(a)}</option>`).join('')}</select>
+      <span>→</span>
+      <select id="trTo" class="input-box" style="flex:1;">${allAccs.map(a => `<option value="${a.id}" ${a.id === presetToId ? 'selected' : ''}>${getAccLabel(a)}</option>`).join('')}</select>
+    </div>
+    <input id="trAmt" type="number" step="0.01" value="${presetAmt}" placeholder="输入金额" class="input-box font-semibold tabular-nums" />
+    <div class="row-center" style="justify-content:flex-end;">
+      <button onclick="closeModal()" class="btn-ghost">取消</button>
+      <button onclick="submitTransferModal()" class="btn-sage btn-tactile">确认</button>
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+function submitTransferModal() {
+  const f = document.getElementById('trFrom').value, t = document.getElementById('trTo').value;
+  const amt = parseFloat(document.getElementById('trAmt').value);
+  if (f === t || !amt || amt <= 0) { showToast('请选择不同账户并输入金额'); return; }
+  const toAcc = state.accounts.find(a => a.id === t);
+  state.transactions.unshift({ id: 'tr_' + Date.now(), kind: 'transfer', date: `${getTodayISO()} 10:00`, merchant: toAcc?.type === 'credit' ? `还${getAccLabel(toAcc)}` : '账户间内部转账', amount: amt, fromAccountId: f, toAccountId: t });
+  saveState(); renderAll(); closeModal(); showToast('转账完成，不计入消费 ✓');
+}
+
+function openPayBillModal(billId) {
+  const b = state.fixedBills.find(x => x.id === billId); if (!b) return;
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">确认已交 · ${b.name}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="subtle-row row-between text-xs"><span class="text-sub">固定金额</span><span class="font-semibold tabular-nums">¥${b.amount}</span></div>
+    ${b.utilityReserve !== undefined ? `<div class="stack-sm text-xs"><label class="text-sub">顺手补录本月实际水电费（原预留 ¥${b.utilityReserve}）</label><input id="actualUtilInput" type="number" value="${b.utilityReserve}" class="input-box font-semibold tabular-nums" /></div>` : ''}
+    <div class="row-center" style="justify-content:flex-end;">
+      <button onclick="closeModal()" class="btn-ghost">稍后</button>
+      <button onclick="const b=state.fixedBills.find(x=>x.id==='${b.id}'); const u=document.getElementById('actualUtilInput'); if(u&&!isNaN(parseFloat(u.value))) b.utilityReserve=parseFloat(u.value); b.paidThisMonth=true; saveState(); renderAll(); closeModal(); showGhostBubble('交租搞定，账也对齐啦 ✓');" class="btn-sage btn-tactile">标记已交</button>
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+
+function openReconcileModal(accId) {
+  const m = getMetrics();
+  const acc = [...m.liquidAccounts, ...m.creditAccounts].find(a => a.id === accId); if (!acc) return;
+  const isCredit = acc.type === 'credit';
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">核对 ${getAccLabel(acc)}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="subtle-row row-between text-xs"><span class="text-sub">${isCredit ? '系统推算本期应还' : '系统推算余额'}</span><span class="font-semibold tabular-nums">¥${acc.currentValue.toFixed(2)}</span></div>
+    <input id="realBalInput" type="number" step="0.01" placeholder="${isCredit ? '输入银行App未还账单' : '输入手机真实余额'}" class="input-box font-semibold tabular-nums" />
+    <div class="row-center" style="justify-content:flex-end;">
+      <button onclick="closeModal()" class="btn-ghost">取消</button>
+      <button onclick="applyReconcile('${acc.id}', ${acc.currentValue}, ${isCredit})" class="btn-sage btn-tactile">确认对齐</button>
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+function applyReconcile(accId, calc, isCredit) {
+  const raw = document.getElementById('realBalInput').value;
+  const real = raw === '' ? calc : parseFloat(raw);
+  if (isNaN(real)) return;
+  const acc = state.accounts.find(a => a.id === accId);
+  if (acc) {
+    if (isCredit) acc.initialDebt += (real - calc);
+    else acc.initialBalance += (real - calc);
+    acc.verifiedAt = '已核对 ✓';
+  }
+  saveState(); renderAll(); closeModal(); showToast('余额已对齐 ✓');
+}
+
+function openEditAccountModal(id) {
+  const a = state.accounts.find(x => x.id === id); if (!a) return;
+  document.getElementById('modalBox').innerHTML = `
+    <div class="row-between"><span class="text-sm font-semibold">编辑账户 · ${getAccLabel(a)}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="stack-sm text-xs">
+      <label class="text-sub">账户名称</label>
+      <input id="edAccName" type="text" value="${a.name}" class="input-box" />
+      <div class="grid-2-fixed">
+        <div class="stack-sm" style="gap:4px;"><label class="text-sub">卡尾号(4位)</label><input id="edAccLast4" type="text" maxlength="4" value="${a.last4 || ''}" class="input-box tabular-nums" /></div>
+        ${a.type === 'credit' ? `<div class="stack-sm" style="gap:4px;"><label style="color:var(--accent-amber);">还款日(号)</label><input id="edAccDueDay" type="number" min="1" max="31" value="${a.dueDay || 22}" class="input-box tabular-nums" /></div>` : `<div class="stack-sm" style="gap:4px;"><label class="text-sub">类型</label><div class="input-box text-muted">流动资产</div></div>`}
+      </div>
+      ${a.type === 'credit' ? `<label class="text-sub">绑卡备注（如：微信默认绑卡）</label><input id="edAccBind" type="text" value="${a.bindNote || ''}" class="input-box" />` : ''}
+    </div>
+    <div class="row-center" style="justify-content:flex-end;">
+      <button onclick="closeModal()" class="btn-ghost">取消</button>
+      <button onclick="saveEditAccountModal('${a.id}')" class="btn-primary btn-tactile">保存</button>
+    </div>
+  `;
+  document.getElementById('modalOverlay').classList.remove('hidden');
+}
+function saveEditAccountModal(id) {
+  const a = state.accounts.find(x => x.id === id); if (!a) return;
+  const n = document.getElementById('edAccName').value.trim();
+  const l4 = document.getElementById('edAccLast4').value.replace(/\D/g, '').slice(0, 4);
+  if (n) a.name = n;
+  a.last4 = l4;
+  if (a.type === 'credit') {
+    const d = parseInt(document.getElementById('edAccDueDay').value);
+    if (d >= 1 && d <= 31) a.dueDay = d;
+    a.bindNote = document.getElementById('edAccBind').value.trim();
+  }
+  if (l4 && !state.learnedRules.selfCardLast4s.includes(l4)) state.learnedRules.selfCardLast4s.push(l4);
+  saveState(); renderAll(); closeModal(); showToast('账户已更新 ✓');
+}
+function closeModal() { document.getElementById('modalOverlay').classList.add('hidden'); }
+
+// ==================== RENDER ALL ====================
+function renderAll() {
+  document.getElementById('app').setAttribute('data-theme', state.theme);
+  document.getElementById('themeIcon').textContent = state.theme === 'light' ? '☾' : '☀';
+  const metaTheme = document.getElementById('metaThemeColor');
+  if (metaTheme) metaTheme.setAttribute('content', state.theme === 'light' ? '#EFEBF5' : '#15141B');
+
+  const ob = document.getElementById('onboardingView'), shell = document.getElementById('mainShell');
+  if (!state.onboarded) { ob.classList.remove('hidden'); shell.classList.add('hidden'); renderOnboarding(); return; }
+  ob.classList.add('hidden'); shell.classList.remove('hidden');
+  renderNav(); renderHome(); renderLedger(); renderMemoryChips(); renderReports(); renderSettings();
+}
+
+function toggleTheme() { state.theme = state.theme === 'light' ? 'dark' : 'light'; saveState(); renderAll(); }
+function switchTab(tab) {
+  currentTab = tab;
+  ['home', 'ledger', 'bills', 'report', 'settings'].forEach(t => document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab));
+  document.getElementById('floatingInputBar').classList.toggle('hidden', tab !== 'home');
+  renderNav();
+  if (tab === 'report') renderReports();
+  if (tab === 'settings') renderSettings();
+}
+function renderNav() {
+  document.querySelectorAll('.nav-pill[data-tab]').forEach(btn => {
+    const on = btn.getAttribute('data-tab') === currentTab;
+    btn.style.backgroundColor = on ? 'var(--accent-lavender-soft)' : 'transparent';
+    btn.style.color = on ? 'var(--accent-lavender)' : 'var(--text-sub)';
+  });
+  const hasPending = !!(stagingResult && stagingResult.uncertain && stagingResult.uncertain.some(u => !u.resolved));
+  document.getElementById('navSyncDot').classList.toggle('hidden', !hasPending);
+}
+
+function renderHome() {
+  const m = getMetrics();
+  const { skin, badge } = resolveActiveGhostSkin();
+  document.getElementById('homeGhostArt').innerHTML = getGhostSVG(skin, 134);
+  document.getElementById('ghostBadgeLabel').textContent = badge;
+  document.getElementById('homeDisposable').textContent = `¥${Math.round(m.disposable).toLocaleString('zh-CN')}`;
+  document.getElementById('homeSavingsMini').textContent = `¥${Number(state.savingsGoal || 0).toLocaleString('zh-CN')}`;
+  document.getElementById('homePaydayCountdown').textContent = m.daysToPayday === 30 ? '🎉 今天是发薪日！' : `距发薪日 ${m.daysToPayday} 天`;
+
+  const defAcc = state.accounts.find(a => a.id === state.defaultAccountId);
+  document.getElementById('quickInput').placeholder = `默认 ${getAccLabel(defAcc)}，如：吃面 28`;
+
+  document.getElementById('todaySafeLabel').textContent = `¥${Math.round(m.dailySafe)} / 天`;
+  document.getElementById('todaySpentVal').textContent = `¥${m.todaySpent.toFixed(0)}`;
+  const pct = Math.min(100, (m.todaySpent / Math.max(1, m.dailySafe)) * 100);
+  const bar = document.getElementById('todayPaceBar');
+  bar.style.width = Math.max(4, pct) + '%';
+  bar.style.backgroundColor = m.todaySpent > m.dailySafe ? 'var(--accent-warm)' : 'var(--accent-sage)';
+  document.getElementById('todayStatusHint').textContent = m.todaySpent > m.dailySafe ? '略超今日安心线' : (state.savingsGoal > 0 ? '花完也能稳存目标' : '在安全线内');
+
+  const latest = state.transactions[0];
+  const latestBox = document.getElementById('latestTxBox');
+  if (latest) {
+    if (latest.kind === 'transfer') {
+      latestBox.innerHTML = `<div class="row-between text-sm font-medium"><span class="truncate">⇄ ${latest.merchant}</span><span class="tabular-nums">¥${latest.amount.toFixed(0)}</span></div><div class="text-2xs text-muted">内部流转 · 不计消费</div>`;
+    } else {
+      const acc = state.accounts.find(a => a.id === latest.accountId);
+      const f = FEELINGS.find(x => x.id === latest.feeling) || FEELINGS[0];
+      latestBox.innerHTML = `<div class="row-between text-sm font-medium"><span class="truncate">${latest.merchant}</span><span class="tabular-nums">-¥${latest.amount.toFixed(0)}</span></div><div class="text-2xs text-muted">${getAccLabel(acc)} · <span style="color:${f.color}">${f.label}</span></div>`;
+    }
+  } else {
+    latestBox.innerHTML = `<div class="text-xs text-muted">还没有记录，记一笔或去账单箱导入吧</div>`;
+  }
+
+  const remCard = document.getElementById('upcomingReminderCard');
+  if (m.upcoming) {
+    remCard.classList.remove('hidden');
+    document.getElementById('upcomingTitle').textContent = `${m.upcoming.daysUntil === 0 ? '今天到期' : m.upcoming.daysUntil + ' 天后'} · ${m.upcoming.title}`;
+    if (m.upcoming.type === 'credit') {
+      document.getElementById('upcomingSub').textContent = `当前本期应还 ¥${m.upcoming.amount.toFixed(2)}`;
+      document.getElementById('upcomingActionBtn').textContent = '一键还款';
+      document.getElementById('upcomingActionBtn').onclick = () => openTransferModal(m.upcoming.id, m.upcoming.amount.toFixed(2));
+    } else {
+      document.getElementById('upcomingSub').textContent = m.upcoming.utilityReserve ? `固定 ¥${m.upcoming.amount} + 水电预留 ¥${m.upcoming.utilityReserve}` : `预计 ¥${m.upcoming.amount}`;
+      document.getElementById('upcomingActionBtn').textContent = '已交 / 补录';
+      document.getElementById('upcomingActionBtn').onclick = () => openPayBillModal(m.upcoming.id);
+    }
+  } else remCard.classList.add('hidden');
+}
+
+function renderLedger() {
+  const m = getMetrics();
+  document.getElementById('netAssetsVal').textContent = `¥${m.netAssets.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
+  document.getElementById('liquidTotalVal').textContent = `¥${m.liquidTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
+  document.getElementById('creditTotalVal').textContent = `待还 ¥${m.creditTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
+
+  document.getElementById('liquidAccountGrid').innerHTML = m.liquidAccounts.map(acc => `
+    <div class="card card-sm stack-sm" style="padding:15px;">
+      <div class="row-between text-xs"><span class="text-sub truncate">${getAccLabel(acc)}</span><span style="color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'}; flex-shrink:0;">${acc.verifiedAt || '待核对'}</span></div>
+      <div class="num-md tabular-nums">¥${acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>
+      <button onclick="openReconcileModal('${acc.id}')" class="text-xs font-medium" style="text-align:left; color:var(--accent-lavender);">核对余额 →</button>
+    </div>
+  `).join('');
+
+  document.getElementById('creditSection').classList.toggle('hidden', m.creditAccounts.length === 0);
+  document.getElementById('creditAccountGrid').innerHTML = m.creditAccounts.map(acc => `
+    <div class="card card-sm stack-sm" style="padding:15px;">
+      <div class="row-between text-xs">
+        <span class="text-sub truncate">${getAccLabel(acc)}${acc.bindNote ? ` · ${acc.bindNote}` : ''}</span>
+        <button onclick="openEditAccountModal('${acc.id}')" style="color:var(--accent-amber); text-decoration:underline dotted; flex-shrink:0;">每月${acc.dueDay || 22}号还 ✎</button>
+      </div>
+      <div class="row-between" style="align-items:baseline;">
+        <div class="num-md tabular-nums" style="color:var(--accent-warm);">待还 ¥${acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>
+        <span class="text-2xs" style="color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'};">${acc.verifiedAt || '待核对'}</span>
+      </div>
+      <div class="row-between text-xs" style="padding-top:8px; border-top:1px solid var(--border-hairline);">
+        <button onclick="openReconcileModal('${acc.id}')" class="text-sub">核对账单</button>
+        <button onclick="openTransferModal('${acc.id}', '${acc.currentValue.toFixed(2)}')" class="font-medium" style="color:var(--accent-sage);">去还款 →</button>
+      </div>
+    </div>
+  `).join('');
+
+  const filters = [{ id: 'all', label: '全部' }, { id: 'transfer', label: '内部转账' }, ...m.liquidAccounts.map(a => ({ id: a.id, label: a.name })), ...m.creditAccounts.map(a => ({ id: a.id, label: a.name }))];
+  document.getElementById('ledgerFilterRow').innerHTML = filters.map(f => {
+    const on = ledgerFilter === f.id;
+    return `<button onclick="ledgerFilter='${f.id}'; renderLedger()" class="pill-btn" style="padding:4px 10px; white-space:nowrap; background-color:${on ? 'var(--accent-lavender-soft)' : 'transparent'}; border-color:${on ? 'var(--accent-lavender)' : 'var(--border-hairline)'}; color:${on ? 'var(--accent-lavender)' : 'var(--text-sub)'};">${f.label}</button>`;
+  }).join('');
+
+  const list = state.transactions.filter(t => ledgerFilter === 'all' ? true : (ledgerFilter === 'transfer' ? t.kind === 'transfer' : (t.accountId === ledgerFilter || t.fromAccountId === ledgerFilter || t.toAccountId === ledgerFilter)));
+  document.getElementById('ledgerCountBadge').textContent = `(${list.length})`;
+  document.getElementById('ledgerChevron').style.transform = ledgerCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+  const wrap = document.getElementById('ledgerListWrap');
+  wrap.classList.toggle('hidden', ledgerCollapsed);
+  wrap.innerHTML = list.map(t => {
+    if (t.kind === 'transfer') {
+      const fr = state.accounts.find(a => a.id === t.fromAccountId), to = state.accounts.find(a => a.id === t.toAccountId);
+      return `<div class="row-between" style="padding:12px 0;"><div style="min-width:0;"><div class="text-sm font-medium truncate">⇄ ${t.merchant}</div><div class="text-2xs text-muted">${t.date.slice(5)} · ${getAccLabel(fr)} → ${getAccLabel(to)}</div></div><div class="row-center" style="flex-shrink:0;"><span class="text-2xs text-muted" style="padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle);">不计消费</span><span class="text-sm font-semibold tabular-nums">¥${t.amount.toFixed(0)}</span><button onclick="deleteTx('${t.id}')" class="text-xs text-muted">✕</button></div></div>`;
+    }
+    const acc = state.accounts.find(a => a.id === t.accountId);
+    const f = FEELINGS.find(x => x.id === t.feeling) || FEELINGS[0];
+    return `<div class="row-between" style="padding:12px 0;"><div style="min-width:0;"><div class="text-sm font-medium truncate">${t.merchant}</div><div class="text-2xs text-muted">${t.date.slice(5)} · ${getAccLabel(acc)}</div></div><div class="row-center" style="flex-shrink:0;"><button onclick="cycleTxFeeling('${t.id}')" class="text-2xs font-medium" style="padding:3px 8px; border-radius:999px; background-color:${f.bg}; color:${f.color};">${f.label}</button><span class="text-sm font-semibold tabular-nums" style="min-width:54px; text-align:right;">-¥${t.amount.toFixed(0)}</span><button onclick="deleteTx('${t.id}')" class="text-xs text-muted">✕</button></div></div>`;
+  }).join('') || `<div class="text-xs text-muted" style="text-align:center; padding:28px 0;">暂无记录</div>`;
+}
+function toggleTxCollapse() { ledgerCollapsed = !ledgerCollapsed; renderLedger(); }
+function cycleTxFeeling(id) { const t = state.transactions.find(x => x.id === id); if (!t) return; t.feeling = FEELINGS[(FEELINGS.findIndex(x => x.id === t.feeling) + 1) % FEELINGS.length].id; saveState(); renderAll(); }
+function deleteTx(id) { state.transactions = state.transactions.filter(t => t.id !== id); saveState(); renderAll(); }
+
+// ==================== REPORTS ====================
+function switchReportMode(mode) { reportMode = mode; document.getElementById('report-month').classList.toggle('hidden', mode !== 'month'); document.getElementById('report-year').classList.toggle('hidden', mode !== 'year'); renderReports(); }
+function setReflection(txId, val) {
+  const t = state.transactions.find(x => x.id === txId); if (!t) return;
+  t.reflection = val;
+  if (val === 'worth') { pendingGuardPrompt = null; showToast('✨ 已收入《年度最值 TOP 3》候选池'); }
+  else if (val === 'ok') { pendingGuardPrompt = null; showToast('已归档为中性消费'); }
+  else { pendingGuardPrompt = { category: t.category }; showToast('已计入吃灰账单'); }
+  saveState(); renderReports(); renderLedger();
+}
+function enableCategoryGuard(cat) {
+  const th = Number(state.guardThreshold || 150);
+  if (!state.learnedRules.guardCategories.some(g => g.category === cat)) state.learnedRules.guardCategories.push({ category: cat, threshold: th });
+  pendingGuardPrompt = null; saveState(); renderReports(); renderMemoryChips(); showToast(`已开启：「${cat}」超过总阈值 ¥${th} 时轻提醒`);
+}
+
+function renderReports() {
+  const bM = document.getElementById('repBtnMonth'), bY = document.getElementById('repBtnYear');
+  bM.style.backgroundColor = reportMode === 'month' ? 'var(--accent-lavender-soft)' : 'transparent'; bM.style.color = reportMode === 'month' ? 'var(--accent-lavender)' : 'var(--text-sub)';
+  bY.style.backgroundColor = reportMode === 'year' ? 'var(--accent-lavender-soft)' : 'transparent'; bY.style.color = reportMode === 'year' ? 'var(--accent-lavender)' : 'var(--text-sub)';
+
+  const th = Number(state.guardThreshold || 150);
+  const refBody = document.getElementById('reflectionBody');
+  if (pendingGuardPrompt) {
+    refBody.innerHTML = `<div class="subtle-row stack-sm text-xs" style="background-color:var(--accent-amber-soft); border-color:var(--accent-amber);"><div>下次买「${pendingGuardPrompt.category}」超过总阈值 ¥${th} 时，让小幽灵轻轻提醒你一下吗？</div><div class="row-center"><button onclick="enableCategoryGuard('${pendingGuardPrompt.category}')" class="btn-primary btn-tactile" style="padding:6px 12px; font-size:12px; background-color:var(--accent-amber);">好的，开启</button><button onclick="pendingGuardPrompt=null; renderReports()" class="text-xs text-sub">不用了</button></div></div>`;
+  } else {
+    const pendingRef = state.transactions.find(t => t.kind === 'expense' && t.feeling !== 'essential' && t.amount >= th && !t.reflection);
+    if (pendingRef) {
+      refBody.innerHTML = `<div class="subtle-row stack-sm text-xs"><div>这笔 <strong>「${pendingRef.merchant} · ¥${pendingRef.amount.toFixed(0)}」</strong>，回头看觉得值吗？</div><div class="grid-3-fixed"><button onclick="setReflection('${pendingRef.id}','worth')" class="btn-tactile" style="padding:8px; border-radius:12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); font-weight:500;">超值</button><button onclick="setReflection('${pendingRef.id}','ok')" class="btn-tactile" style="padding:8px; border-radius:12px; background-color:var(--bg-card); color:var(--text-sub);">一般般</button><button onclick="setReflection('${pendingRef.id}','dust')" class="btn-tactile" style="padding:8px; border-radius:12px; background-color:var(--accent-warm-soft); color:var(--accent-warm); font-weight:500;">有点吃灰</button></div></div>`;
+    } else {
+      const dustSum = state.transactions.filter(t => t.reflection === 'dust').reduce((s, t) => s + t.amount, 0);
+      refBody.innerHTML = `<div class="row-between text-xs text-sub"><span>近期 ≥¥${th} 非刚需已回看完毕 ✓（累计吃灰 ¥${dustSum.toFixed(0)}）</span><button onclick="switchTab('settings')" style="color:var(--accent-lavender); text-decoration:underline dotted; flex-shrink:0;">改总阈值</button></div>`;
+    }
+  }
+
+  const m = getMetrics();
+  const expenses = state.transactions.filter(t => t.kind === 'expense');
+  const spent = Math.max(1, m.spentTotal);
+  const { skin } = resolveActiveGhostSkin();
+  document.getElementById('monthGhostArt').innerHTML = getGhostSVG(skin, 64);
+  document.getElementById('monthVerdict').textContent = `本月变动支出 ¥${m.spentTotal.toFixed(0)}，存钱罐已锁 ¥${state.savingsGoal}。`;
+  document.getElementById('monthFixedRatio').textContent = `固定刚需占基线 ${((m.fixedTotal / Math.max(1, state.baselineIncome)) * 100).toFixed(0)}%`;
+
+  document.getElementById('monthEmotionBars').innerHTML = FEELINGS.map(fl => {
+    const val = expenses.filter(t => t.feeling === fl.id).reduce((s, t) => s + t.amount, 0);
+    const pct = expenses.length ? Math.round((val / spent) * 100) : 0;
+    return `<div class="stack-sm" style="gap:4px;"><div class="row-between text-xs"><span>${fl.label}</span><span class="tabular-nums">¥${val.toFixed(0)} <span class="text-muted">(${pct}%)</span></span></div><div class="bar-track"><div class="bar-fill" style="width:${pct}%; background-color:${fl.color};"></div></div></div>`;
+  }).join('');
+
+  renderStorySlide();
+}
+
+function renderStorySlide() {
+  document.querySelectorAll('.story-seg').forEach((seg, i) => seg.style.backgroundColor = i <= storyIdx ? 'var(--accent-lavender)' : 'var(--border-hairline)');
+  document.getElementById('storyPageIndicator').textContent = `${storyIdx + 1} / 4`;
+  document.getElementById('btnPrevStory').style.opacity = storyIdx === 0 ? '0.35' : '1';
+  document.getElementById('btnNextStory').textContent = storyIdx === 3 ? '再看一遍 ↺' : '下一页 →';
+  const body = document.getElementById('storySlideBody');
+  const expenses = state.transactions.filter(t => t.kind === 'expense');
+  if (storyIdx === 0) {
+    body.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px;"><div class="text-xs" style="color:var(--accent-sage); letter-spacing:0.1em;">年度消费人格</div>${getGhostSVG('hat_smile', 124)}<div style="font-size:22px; font-weight:600;">清醒的续命咖啡党</div><div class="text-xs text-sub" style="max-width:260px; line-height:1.6;">按计划锁住存款，剩下的安心买快乐。</div></div>`;
+  } else if (storyIdx === 1) {
+    const totalSpent = expenses.reduce((s, t) => s + t.amount, 0);
+    body.innerHTML = `<div style="text-align:center;" class="stack-md"><div class="text-xs text-muted">累计已记录支出</div><div class="hero-num tabular-nums" style="color:var(--accent-lavender);">¥${totalSpent.toFixed(0)}</div><div class="text-xs text-sub">共 ${expenses.length} 笔真实记录 · 每月计划存 ¥${state.savingsGoal}</div></div>`;
+  } else if (storyIdx === 2) {
+    const worth = expenses.filter(t => t.reflection === 'worth' || t.feeling === 'happy').slice(0, 3);
+    const dust = expenses.filter(t => t.reflection === 'dust');
+    const mk = (arr, emp) => arr.length ? arr.map(t => `<div class="row-between text-xs" style="padding:5px 0;"><span>${t.merchant}</span><span class="font-medium tabular-nums">¥${t.amount.toFixed(0)}</span></div>`).join('') : `<div class="text-xs text-muted" style="padding:6px 0;">${emp}</div>`;
+    body.innerHTML = `<div class="stack-md"><div class="text-sm font-semibold" style="text-align:center;">回看 · 最值 vs 吃灰</div><div class="subtle-row"><div class="text-xs font-medium" style="color:var(--accent-sage); margin-bottom:4px;">回看依然超值</div>${mk(worth, '暂无记录')}</div><div class="subtle-row"><div class="text-xs font-medium" style="color:var(--accent-warm); margin-bottom:4px;">回看有点吃灰</div>${mk(dust, '暂未标记吃灰')}</div></div>`;
+  } else {
+    body.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px;">${getGhostSVG(resolveActiveGhostSkin().skin, 118)}<div style="font-size:20px; font-weight:600;">愿你轻松把账算清</div><div class="text-xs text-sub" style="max-width:260px; line-height:1.6;">记账不是为了苛责自己，<br/>而是让你能安心为真正喜欢的东西买单。</div></div>`;
+  }
+}
+function nextStory() { storyIdx = (storyIdx + 1) % 4; renderStorySlide(); }
+function prevStory() { if (storyIdx > 0) { storyIdx--; renderStorySlide(); } }
+let touchStartX = 0;
+function storyTouchStart(e) { touchStartX = e.changedTouches[0].screenX; }
+function storyTouchEnd(e) { const dx = e.changedTouches[0].screenX - touchStartX; if (dx < -40) nextStory(); else if (dx > 40) prevStory(); }
+
+// ==================== SETTINGS ====================
+function renderSettings() {
+  document.getElementById('setBaselineInput').value = state.baselineIncome;
+  document.getElementById('setSavingsInput').value = state.savingsGoal;
+  document.getElementById('setPaydayInput').value = state.payday;
+  document.getElementById('setGuardThresholdInput').value = state.guardThreshold || 150;
+
+  document.getElementById('settingsAccountList').innerHTML = state.accounts.map(a => `
+    <div class="subtle-row row-between text-xs">
+      <label class="row-center" style="cursor:pointer; min-width:0;">
+        <input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="toggleAccountEnabled('${a.id}')" style="accent-color:#6F6392;" />
+        <span class="font-medium truncate">${getAccLabel(a)}</span>
+        <span class="text-2xs text-muted">${a.type === 'credit' ? `信用卡·${a.dueDay || 22}号还` : '流动'}</span>
+      </label>
+      <div class="row-center" style="gap:6px; flex-shrink:0;">
+        ${a.enabled ? `<button onclick="state.defaultAccountId='${a.id}'; saveState(); renderAll();" class="text-2xs" style="padding:3px 8px; border-radius:999px; background-color:${state.defaultAccountId === a.id ? 'var(--accent-sage-soft)' : 'transparent'}; color:${state.defaultAccountId === a.id ? 'var(--accent-sage)' : 'var(--text-muted)'};">${state.defaultAccountId === a.id ? '默认 ✓' : '设默认'}</button>` : ''}
+        <button onclick="openEditAccountModal('${a.id}')" class="text-2xs" style="padding:3px 8px; border-radius:8px; background-color:var(--bg-card); color:var(--accent-lavender);">编辑</button>
+        <button onclick="deleteAccountFromSettings('${a.id}')" class="text-xs" style="color:var(--accent-warm); opacity:0.65;">✕</button>
+      </div>
+    </div>
+  `).join('');
+
+  const fixedM = state.fixedBills.reduce((s, b) => s + getFixedMonthlyCost(b), 0);
+  document.getElementById('settingsFixedMonthly').textContent = `¥${Math.round(fixedM)}/月`;
+  document.getElementById('settingsFixedList').innerHTML = state.fixedBills.map(b => `
+    <div class="subtle-row row-between text-xs" style="padding:10px 12px;">
+      <span>${b.name} <span class="text-muted">(${b.cycle === 'yearly' ? `年费¥${b.amount}÷12` : `¥${b.amount}`})</span></span>
+      <button onclick="state.fixedBills=state.fixedBills.filter(x=>x.id!=='${b.id}'); saveState(); renderAll();" class="text-muted">✕</button>
+    </div>
+  `).join('') || `<div class="text-xs text-muted">暂无固定刚需</div>`;
+}
+
+function updateSettingsBasic() {
+  const b = parseFloat(document.getElementById('setBaselineInput').value);
+  const s = parseFloat(document.getElementById('setSavingsInput').value);
+  const p = parseInt(document.getElementById('setPaydayInput').value);
+  const g = parseFloat(document.getElementById('setGuardThresholdInput').value);
+  if (b > 0) state.baselineIncome = b;
+  if (!isNaN(s) && s >= 0) state.savingsGoal = s;
+  if (p >= 1 && p <= 31) state.payday = p;
+  if (g >= 10) state.guardThreshold = g;
+  saveState(); renderAll(); showToast('设置已保存');
+}
+function toggleAccountEnabled(id) {
+  const acc = state.accounts.find(a => a.id === id);
+  if (acc.enabled && state.accounts.filter(a => a.enabled).length <= 1) { showToast('至少保留 1 个账户'); renderSettings(); return; }
+  acc.enabled = !acc.enabled;
+  if (state.defaultAccountId === id && !acc.enabled) state.defaultAccountId = state.accounts.find(a => a.enabled).id;
+  saveState(); renderAll();
+}
+function addAccountFromSettings() {
+  const name = document.getElementById('addAccName').value.trim();
+  const last4 = document.getElementById('addAccLast4').value.replace(/\D/g, '').slice(0, 4);
+  const type = document.getElementById('addAccType').value;
+  if (!name) { showToast('请填写账户名称'); return; }
+  state.accounts.push({ id: 'acc_' + Date.now(), name, last4, type, enabled: true, initialBalance: 0, initialDebt: 0, dueDay: type === 'credit' ? 22 : null, bindNote: '', verifiedAt: null });
+  if (last4 && !state.learnedRules.selfCardLast4s.includes(last4)) state.learnedRules.selfCardLast4s.push(last4);
+  document.getElementById('addAccName').value = ''; document.getElementById('addAccLast4').value = '';
+  saveState(); renderAll(); showToast('账户已添加');
+}
+function deleteAccountFromSettings(id) {
+  if (state.accounts.length <= 1) { showToast('至少保留 1 个账户'); return; }
+  state.accounts = state.accounts.filter(a => a.id !== id);
+  if (!state.accounts.some(a => a.enabled)) state.accounts[0].enabled = true;
+  if (state.defaultAccountId === id) state.defaultAccountId = state.accounts.find(a => a.enabled).id;
+  saveState(); renderAll(); showToast('已删除该账户');
+}
+function addFixedFromSettings() {
+  const name = document.getElementById('addFixName').value.trim();
+  const amount = parseFloat(document.getElementById('addFixAmt').value);
+  const cycle = document.getElementById('addFixCycle').value;
+  if (!name || !amount || amount <= 0) return;
+  state.fixedBills.push({ id: 'f_' + Date.now(), name, amount, utilityReserve: 0, cycle, dueDay: null, paidThisMonth: false });
+  document.getElementById('addFixName').value = ''; document.getElementById('addFixAmt').value = '';
+  saveState(); renderAll(); showToast('已添加固定刚需');
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+renderAll();

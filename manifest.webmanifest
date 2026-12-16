@@ -1,0 +1,25 @@
+{
+  "name": "幽灵记 · 懂你的极简记账",
+  "short_name": "幽灵记",
+  "description": "累累的，但把账算清。本地隐私优先的极简情绪记账与多渠道账单去重应用。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#EFEBF5",
+  "theme_color": "#EFEBF5",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
