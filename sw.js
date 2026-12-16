@@ -1,9 +1,12 @@
-const CACHE_NAME = 'ghost-ledger-pwa-v2';
+const CACHE_NAME = 'ghost-ledger-pwa-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './vendor/zip.min.js',
+  './vendor/pdf.min.js',
+  './vendor/pdf.worker.min.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

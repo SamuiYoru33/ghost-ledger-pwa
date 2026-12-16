@@ -844,38 +844,277 @@ function runSmartImportAnalysis(rawRecords) {
   renderNav();
 }
 
-async function processUploadedFiles(files) {
-  let all = [];
-  let sawEncryptedZip = false;
-  for (const f of files) {
-    const lower = (f.name || '').toLowerCase();
-    if (lower.endsWith('.xlsx')) {
-      const buf = await f.arrayBuffer();
-      all = all.concat(await parseXLSXBuffer(buf, f.name));
-    } else if (lower.endsWith('.zip')) {
-      const buf = await f.arrayBuffer();
-      const { encrypted, entries } = await unzipEntries(buf);
-      if (encrypted) sawEncryptedZip = true;
-      for (const ent of entries) {
-        const ename = ent.name.toLowerCase();
-        if (ename.endsWith('.xlsx')) all = all.concat(await parseXLSXBuffer(ent.data, ent.name));
-        else if (ename.endsWith('.csv') || ename.endsWith('.txt')) all = all.concat(parseBillCSVText(decodeSmartBuffer(ent.data), ent.name));
+// ==================== PASSWORD MODAL FOR ENCRYPTED ZIP & PDF ====================
+function promptFilePassword(fileName, kind = 'zip', isRetry = false) {
+  return new Promise((resolve) => {
+    const title = kind === 'pdf' ? '需要 PDF 打开密码' : '需要压缩包解压密码';
+    const hint = kind === 'pdf'
+      ? '银行流水 PDF 通常以身份证后6位或手机号后6位作为密码。'
+      : '微信/支付宝账单的 6 位解压密码可在原邮件或微信通知里看到。';
+    document.getElementById('modalBox').innerHTML = `
+      <div class="row-between">
+        <span class="text-sm font-semibold">${title}</span>
+        <button id="pwCancelX" class="text-xs text-muted">✕</button>
+      </div>
+      <div class="text-xs text-sub" style="line-height:1.5;">
+        <div class="font-medium truncate" style="color:var(--text-main); margin-bottom:4px;">${fileName}</div>
+        <div>${hint} 密码仅用于本机解密，绝不上传或保存。</div>
+      </div>
+      ${isRetry ? `<div class="text-xs font-medium" style="color:var(--accent-warm);">密码不正确，请核对后重新输入</div>` : ''}
+      <input id="filePwInput" type="password" autocomplete="off" placeholder="输入密码（支持直接粘贴）" class="input-box font-semibold" />
+      <div class="row-center" style="justify-content:flex-end;">
+        <button id="pwCancelBtn" class="btn-ghost">取消</button>
+        <button id="pwSubmitBtn" class="btn-primary btn-tactile">确认解密</button>
+      </div>
+    `;
+    document.getElementById('modalOverlay').classList.remove('hidden');
+    const inp = document.getElementById('filePwInput');
+    const done = (val) => {
+      document.getElementById('modalOverlay').classList.add('hidden');
+      resolve(val);
+    };
+    document.getElementById('pwCancelX').onclick = () => done(null);
+    document.getElementById('pwCancelBtn').onclick = () => done(null);
+    document.getElementById('pwSubmitBtn').onclick = () => done(inp.value.trim());
+    inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value.trim()); };
+    setTimeout(() => inp.focus(), 60);
+  });
+}
+
+// ==================== ENCRYPTED & UNENCRYPTED ZIP EXTRACTOR (zip.js) ====================
+async function parseZipBufferWithPassword(arrayBuffer, fileName) {
+  if (typeof zip === 'undefined') {
+    const { entries } = await unzipEntries(arrayBuffer);
+    return parseExtractedZipEntries(entries, fileName);
+  }
+  zip.configure({ useWebWorkers: false });
+  const reader = new zip.ZipReader(new zip.Uint8ArrayReader(new Uint8Array(arrayBuffer)));
+  let results = [];
+  try {
+    const entries = await reader.getEntries();
+    let password = '';
+    const hasEncrypted = entries.some(e => !e.directory && e.encrypted);
+    if (hasEncrypted) {
+      password = await promptFilePassword(fileName, 'zip', false);
+      if (password === null) { await reader.close(); return { records: [], cancelled: true }; }
+    }
+
+    for (const entry of entries) {
+      if (entry.directory) continue;
+      const lower = (entry.filename || '').toLowerCase();
+      if (!/\.(csv|txt|xlsx|pdf)$/.test(lower)) continue;
+
+      let u8 = null;
+      let attempts = 0;
+      while (attempts < 4) {
+        try {
+          u8 = await entry.getData(new zip.Uint8ArrayWriter(), entry.encrypted ? { password } : {});
+          break;
+        } catch (err) {
+          if (entry.encrypted && /password|invalid|signature|corrupt|decrypt/i.test(String(err))) {
+            attempts++;
+            password = await promptFilePassword(fileName, 'zip', true);
+            if (password === null) { await reader.close(); return { records: [], cancelled: true }; }
+          } else {
+            throw err;
+          }
+        }
       }
-    } else {
-      const text = await readFileSmartEncoding(f);
-      all = all.concat(parseBillCSVText(text, f.name));
+      if (!u8) continue;
+      const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+      const sub = await parseSingleBuffer(buf, entry.filename);
+      results = results.concat(sub.records || []);
+    }
+  } finally {
+    try { await reader.close(); } catch (e) {}
+  }
+  return { records: results, cancelled: false };
+}
+
+async function parseExtractedZipEntries(entries, parentName) {
+  let records = [];
+  for (const ent of entries) {
+    const sub = await parseSingleBuffer(ent.data, ent.name || parentName);
+    records = records.concat(sub.records || []);
+  }
+  return { records, cancelled: false };
+}
+
+// ==================== LOCAL PDF BANK STATEMENT PARSER (PDF.js) ====================
+async function parsePDFBuffer(arrayBuffer, fileName) {
+  if (typeof pdfjsLib === 'undefined') {
+    showToast('PDF 引擎未加载完成，请刷新页面后重试');
+    return { records: [], isImagePdf: false };
+  }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+
+  let pdf = null;
+  let password = undefined;
+  let isRetry = false;
+  for (let tries = 0; tries < 4; tries++) {
+    try {
+      const task = pdfjsLib.getDocument({
+        data: arrayBuffer.slice(0),
+        cMapUrl: './vendor/cmaps/',
+        cMapPacked: true,
+        password
+      });
+      pdf = await task.promise;
+      break;
+    } catch (err) {
+      if (err && err.name === 'PasswordException') {
+        password = await promptFilePassword(fileName, 'pdf', isRetry || err.code === 2);
+        isRetry = true;
+        if (password === null) return { records: [], cancelled: true };
+      } else {
+        throw err;
+      }
     }
   }
+  if (!pdf) return { records: [], isImagePdf: false };
+
+  const allLines = [];
+  let totalChars = 0;
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = [];
+    for (const item of tc.items) {
+      const str = (item.str || '').trim();
+      if (!str) continue;
+      totalChars += str.length;
+      const x = item.transform ? item.transform[4] : 0;
+      const y = item.transform ? item.transform[5] : 0;
+      let row = rows.find(r => Math.abs(r.y - y) <= 3.8);
+      if (!row) { row = { y, items: [] }; rows.push(row); }
+      row.items.push({ x, str });
+    }
+    rows.sort((a, b) => b.y - a.y);
+    for (const r of rows) {
+      r.items.sort((a, b) => a.x - b.x);
+      allLines.push(r.items.map(i => i.str));
+    }
+  }
+
+  if (totalChars < 25) {
+    return { records: [], isImagePdf: true };
+  }
+
+  // First try structured table parser (works for Alipay/WeChat PDFs with standard headers!)
+  const tableRecords = parseBillRows(allLines, fileName);
+  if (tableRecords.length > 0) return { records: tableRecords, isImagePdf: false };
+
+  // Detect bank & card last-4 digits from top header text
+  const headerText = allLines.slice(0, 20).map(r => r.join(' ')).join(' ');
+  const bankMatch = (headerText + ' ' + fileName).match(/(招商|工商|建设|农业|中国|交通|浦发|中信|光大|民生|广发|平安|兴业|邮储|北京|上海|宁波)银行?/);
+  const isCreditPdf = /信用卡|贷记卡|账单明细|应还款额/.test(headerText + ' ' + fileName);
+  const cardNumMatch = headerText.match(/(?:卡号|账号|账户)[^\d]{0,8}[\d\*Xx\s]{6,20}(\d{4})/);
+  const last4 = cardNumMatch ? cardNumMatch[1] : '';
+  const bankLabel = (bankMatch ? bankMatch[1] + (isCreditPdf ? '信用卡' : '储蓄卡') : (isCreditPdf ? '信用卡' : '银行卡')) + (last4 ? `(${last4})` : '');
+
+  // Bank statement line-by-line heuristic parser
+  const records = [];
+  const dateRe = /(\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2}|\b20\d{6}\b)/;
+  const amtRe = /([+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})/g;
+
+  for (const tokens of allLines) {
+    const line = tokens.join(' ').trim();
+    const dm = line.match(dateRe);
+    if (!dm) continue;
+
+    let dateStr = dm[1].replace(/[\/\.]/g, '-');
+    if (/^\d{8}$/.test(dateStr)) dateStr = `${dateStr.slice(0,4)}-${dateStr.slice(4,6)}-${dateStr.slice(6,8)}`;
+    const timeM = line.match(/\b(\d{2}:\d{2})(?::\d{2})?\b/);
+    const fullDate = timeM ? `${dateStr} ${timeM[1]}` : `${dateStr} 12:00`;
+
+    const amtMatches = [...line.matchAll(amtRe)].map(m => m[1].replace(/\s+/g, ''));
+    if (amtMatches.length === 0) continue;
+
+    // Pick transaction amount (negative sign preferred; otherwise first amount before running balance)
+    let chosenRaw = amtMatches.find(a => a.startsWith('-'));
+    let isExpense = !!chosenRaw;
+    if (!chosenRaw) {
+      chosenRaw = amtMatches[0];
+      if (chosenRaw.startsWith('+') || /工资|代发|利息|转入|退款|收入|贷方/.test(line)) {
+        isExpense = false;
+      } else if (/支出|消费|扣款|快捷支付|财付通|支付宝|美团|微信|借方|转出|POS|网银|刷卡/.test(line) || isCreditPdf) {
+        isExpense = true;
+      }
+    }
+    if (!isExpense) continue;
+
+    const amount = Math.abs(parseFloat(chosenRaw.replace(/[+,¥￥\s-]/g, '')));
+    if (!amount || isNaN(amount)) continue;
+
+    // Extract clean merchant/summary by stripping date, time, amounts, currency words
+    let summary = line
+      .replace(dateRe, '')
+      .replace(/\b\d{2}:\d{2}(:\d{2})?\b/g, '')
+      .replace(amtRe, '')
+      .replace(/人民币|CNY|RMB|支出|消费|借|贷/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!summary || summary.length < 2) summary = '银行卡消费';
+    summary = summary.slice(0, 22);
+
+    records.push({
+      date: fullDate,
+      merchant: summary,
+      amount,
+      payMethod: bankLabel,
+      dir: '支出',
+      fileChannel: isCreditPdf ? '信用卡' : '储蓄卡'
+    });
+  }
+  return { records, isImagePdf: false };
+}
+
+async function parseSingleBuffer(buf, fileName) {
+  const lower = (fileName || '').toLowerCase();
+  if (lower.endsWith('.xlsx')) {
+    return { records: await parseXLSXBuffer(buf, fileName) };
+  }
+  if (lower.endsWith('.pdf')) {
+    return await parsePDFBuffer(buf, fileName);
+  }
+  if (lower.endsWith('.zip')) {
+    return await parseZipBufferWithPassword(buf, fileName);
+  }
+  return { records: parseBillCSVText(decodeSmartBuffer(buf), fileName) };
+}
+
+async function processUploadedFiles(files) {
+  let all = [];
+  let sawImagePdf = false;
+  let cancelled = false;
+  showToast('正在本地解析账单…');
+  try {
+    for (const f of files) {
+      const buf = await f.arrayBuffer();
+      const res = await parseSingleBuffer(buf, f.name);
+      if (res.cancelled) { cancelled = true; break; }
+      if (res.isImagePdf) sawImagePdf = true;
+      all = all.concat(res.records || []);
+    }
+  } catch (err) {
+    showToast('文件解析出错：' + (err?.message || '请确认文件未损坏'));
+    return;
+  }
+  if (cancelled && !all.length) {
+    showToast('已取消解密');
+    return;
+  }
   if (!all.length) {
-    if (sawEncryptedZip) {
-      showToast('检测到加密 ZIP：请先在手机「文件管理」用微信/支付宝的 6 位密码解压出 .xlsx 或 .csv 再选入');
+    if (sawImagePdf) {
+      showToast('检测到图片/扫描版 PDF，暂无法提取文字；请在银行 App 导出文字版 PDF 或 CSV');
     } else {
-      showToast('未识别到标准账单行，请确认选入的是微信/支付宝/银行的 .xlsx 或 .csv 文件');
+      showToast('未识别到标准账单行，可把表头两行发给助手为你精准适配');
     }
     return;
   }
   runSmartImportAnalysis(all);
-  showToast(`已解析 ${all.length} 条流水，请核对预览`);
+  showToast(`已成功解析 ${all.length} 条流水，请核对预览`);
 }
 
 function runMockMultiChannelImport() {
