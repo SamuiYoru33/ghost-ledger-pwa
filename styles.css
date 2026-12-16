@@ -56,6 +56,10 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100%;
+  overflow-x: hidden;
   background-color: #EFEBF5;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -72,7 +76,11 @@ button { cursor: pointer; }
 input:focus, select:focus { outline: none; }
 
 .app-root {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
   min-height: 100dvh;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-page);
@@ -96,34 +104,40 @@ input:focus, select:focus { outline: none; }
 .btn-tactile { transition: transform 120ms ease, opacity 140ms ease, background-color 150ms ease; }
 .btn-tactile:active { transform: translateY(1px) scale(0.98); }
 
-/* Header */
+/* Header — 2 spacious rows on mobile (<600px), sleek 1 row on desktop */
 .top-header {
   position: sticky;
   top: 0;
   z-index: 30;
+  width: 100%;
   padding-top: env(safe-area-inset-top, 0px);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  background-color: color-mix(in srgb, var(--bg-page) 86%, transparent);
+  background-color: color-mix(in srgb, var(--bg-page) 90%, transparent);
 }
 .header-inner {
   max-width: 672px;
   margin: 0 auto;
-  padding: 0 16px;
-  height: 56px;
+  padding: 10px 16px 8px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  row-gap: 10px;
+  column-gap: 8px;
 }
 .brand-btn {
   display: flex;
   align-items: center;
   gap: 7px;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
   letter-spacing: -0.01em;
   flex-shrink: 0;
+  order: 1;
+}
+.header-actions {
+  order: 2;
 }
 .brand-dot {
   width: 8px;
@@ -132,8 +146,10 @@ input:focus, select:focus { outline: none; }
   background-color: var(--accent-lavender);
 }
 .nav-strip {
-  display: flex;
-  align-items: center;
+  order: 3;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   gap: 3px;
   padding: 4px;
   border-radius: 999px;
@@ -141,15 +157,34 @@ input:focus, select:focus { outline: none; }
   border: 1px solid var(--border-hairline);
 }
 .nav-pill {
-  padding: 5px 11px;
+  padding: 7px 6px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   white-space: nowrap;
   transition: background-color 150ms ease, color 150ms ease;
+}
+@media (min-width: 600px) {
+  .header-inner {
+    flex-wrap: nowrap;
+    height: 58px;
+    padding: 0 16px;
+  }
+  .nav-strip {
+    order: 2;
+    width: auto;
+    display: flex;
+  }
+  .nav-pill {
+    padding: 5px 13px;
+  }
+  .header-actions {
+    order: 3;
+  }
 }
 .icon-circle-btn {
   width: 32px;

@@ -1345,10 +1345,13 @@ function closeModal() { document.getElementById('modalOverlay').classList.add('h
 
 // ==================== RENDER ALL ====================
 function renderAll() {
+  const bgColor = state.theme === 'light' ? '#EFEBF5' : '#15141B';
+  document.documentElement.style.backgroundColor = bgColor;
+  document.body.style.backgroundColor = bgColor;
   document.getElementById('app').setAttribute('data-theme', state.theme);
   document.getElementById('themeIcon').textContent = state.theme === 'light' ? '☾' : '☀';
   const metaTheme = document.getElementById('metaThemeColor');
-  if (metaTheme) metaTheme.setAttribute('content', state.theme === 'light' ? '#EFEBF5' : '#15141B');
+  if (metaTheme) metaTheme.setAttribute('content', bgColor);
 
   const ob = document.getElementById('onboardingView'), shell = document.getElementById('mainShell');
   if (!state.onboarded) { ob.classList.remove('hidden'); shell.classList.add('hidden'); renderOnboarding(); return; }

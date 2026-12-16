@@ -52,7 +52,7 @@
             <button data-tab="report" onclick="switchTab('report')" class="nav-pill">复盘</button>
           </nav>
 
-          <div class="row-center" style="gap:6px; flex-shrink:0;">
+          <div class="row-center header-actions" style="gap:6px; flex-shrink:0;">
             <button onclick="switchTab('settings')" id="settingsNavBtn" class="icon-circle-btn btn-tactile" title="设置与备份">⚙</button>
             <button onclick="toggleTheme()" class="icon-circle-btn btn-tactile" title="浅灰紫 / 深夜模式"><span id="themeIcon">☾</span></button>
           </div>
@@ -201,7 +201,7 @@
               ondrop="handleFileDrop(event)"
               class="dropzone"
             >
-              <input id="csvFileInput" type="file" multiple class="hidden" onchange="handleFileSelect(event)" />
+              <input id="csvFileInput" type="file" accept=".pdf,.zip,.xlsx,.xls,.csv,.txt,application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain,application/octet-stream" multiple class="hidden" onchange="handleFileSelect(event)" />
               <div class="text-sm font-medium">点击选择或拖入微信 / 支付宝 / 银行账单</div>
               <div class="text-xs text-muted" style="margin-top:4px;">支持 .pdf / 加密 .zip / .xlsx / .csv · 100% 本地离线解密解析</div>
             </div>
@@ -257,7 +257,7 @@
         <!-- ==================== TAB 4: REPORTS ==================== -->
         <section id="tab-report" class="hidden stack-lg">
           <div style="display:flex; justify-content:center;">
-            <div class="nav-strip">
+            <div class="nav-strip" style="display:inline-flex; width:auto;">
               <button id="repBtnMonth" onclick="switchReportMode('month')" class="nav-pill" style="padding:6px 16px;">月度复盘</button>
               <button id="repBtnYear" onclick="switchReportMode('year')" class="nav-pill" style="padding:6px 16px;">年度故事</button>
             </div>

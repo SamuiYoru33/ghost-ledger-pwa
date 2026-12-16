@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ghost-ledger-pwa-v3';
+const CACHE_NAME = 'ghost-ledger-pwa-v4';
 const ASSETS = [
   './',
   './index.html',
