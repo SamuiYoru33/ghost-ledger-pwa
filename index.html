@@ -281,6 +281,24 @@
             </div>
 
             <div class="card stack-md" style="padding:20px;">
+              <div class="row-between" style="flex-wrap:wrap;">
+                <span class="text-xs font-semibold text-sub">分类支出饼图</span>
+                <div class="row-center" style="gap:4px;">
+                  <button onclick="setPiePreset('month')" data-pie-preset="month" class="pie-preset-btn pill-btn" style="padding:3px 9px; font-size:11px;">本月</button>
+                  <button onclick="setPiePreset('3m')" data-pie-preset="3m" class="pie-preset-btn pill-btn" style="padding:3px 9px; font-size:11px;">近3月</button>
+                  <button onclick="setPiePreset('1y')" data-pie-preset="1y" class="pie-preset-btn pill-btn" style="padding:3px 9px; font-size:11px;">近1年</button>
+                  <button onclick="setPiePreset('custom')" data-pie-preset="custom" class="pie-preset-btn pill-btn" style="padding:3px 9px; font-size:11px;">自定义</button>
+                </div>
+              </div>
+              <div id="pieCustomRange" class="hidden row-center text-xs" style="gap:6px;">
+                <input id="pieStartDate" type="date" onchange="renderCategoryPie()" class="input-box" style="flex:1; padding:7px 10px;" />
+                <span class="text-muted">至</span>
+                <input id="pieEndDate" type="date" onchange="renderCategoryPie()" class="input-box" style="flex:1; padding:7px 10px;" />
+              </div>
+              <div id="categoryPieContainer" class="row-center" style="flex-wrap:wrap; justify-content:center; gap:20px;"></div>
+            </div>
+
+            <div class="card stack-md" style="padding:20px;">
               <div class="text-xs font-semibold text-sub">本月消费体感分布</div>
               <div id="monthEmotionBars" class="stack-md"></div>
             </div>
@@ -382,7 +400,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap;">
             <button onclick="replayOnboarding()" style="text-decoration:underline dotted; text-underline-offset:4px;">重新体验首次引导</button>
-            <button onclick="forceAppRefresh()" style="text-decoration:underline dotted; text-underline-offset:4px;">当前 v5 · 检查更新</button>
+            <button onclick="forceAppRefresh()" style="text-decoration:underline dotted; text-underline-offset:4px;">当前 v6 · 检查更新</button>
             <button onclick="clearAllToFresh()" style="text-decoration:underline dotted; text-underline-offset:4px;">清空数据</button>
           </div>
         </section>

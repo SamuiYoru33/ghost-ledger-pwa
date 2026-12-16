@@ -398,7 +398,7 @@ function getMetrics() {
   const nowMonthPrefix = getTodayISO().slice(0, 7);
   const expenses = state.transactions.filter(t => t.kind === 'expense');
   const monthExpenses = expenses.filter(t => t.date.startsWith(nowMonthPrefix));
-  const spentTotal = (monthExpenses.length ? monthExpenses : expenses).reduce((s, t) => s + Number(t.amount || 0), 0);
+  const spentTotal = monthExpenses.reduce((s, t) => s + Number(t.amount || 0), 0);
   const disposable = state.baselineIncome - fixedTotal - Number(state.savingsGoal || 0) - spentTotal;
 
   const today = new Date().getDate();
@@ -723,8 +723,8 @@ function parseBillCSVText(text, fileName) {
   return parseBillRows(rows, fileName);
 }
 
-function parseBillRows(rows, fileName) {
-  let headerIdx = -1, fileChannel = '储蓄卡';
+function parseBillRows(rows, fileName, pdfMeta = null) {
+  let headerIdx = -1, fileChannel = pdfMeta?.fileChannel || '储蓄卡';
   for (let i = 0; i < Math.min(rows.length, 35); i++) {
     const joined = rows[i].join(',');
     if (/交易时间|交易创建时间|付款时间/.test(joined) && /金额|交易对方|商品/.test(joined)) {
@@ -732,19 +732,23 @@ function parseBillRows(rows, fileName) {
       fileChannel = /微信|支付方式/.test(joined) && !/收\/付款方式/.test(joined) ? '微信支付' : '支付宝';
       break;
     }
-    if (/日期|时间/.test(joined) && /金额|支出/.test(joined)) {
+    if (/记账日期|交易日期|日期|时间/.test(joined) && /金额|支出/.test(joined)) {
       headerIdx = i;
-      fileChannel = /微信/.test(fileName) ? '微信支付' : (/支付宝/.test(fileName) ? '支付宝' : '储蓄卡');
+      if (!pdfMeta) {
+        fileChannel = /微信/.test(fileName) ? '微信支付' : (/支付宝/.test(fileName) ? '支付宝' : '储蓄卡');
+      }
       break;
     }
   }
   if (headerIdx === -1) return [];
   const h = rows[headerIdx];
   const iTime = h.findIndex(x => /交易时间|交易创建时间|付款时间|记账日期|日期|时间/.test(x));
-  const iPeer = h.findIndex(x => /交易对方|商户|摘要/.test(x));
+  const iSum  = h.findIndex(x => /交易摘要|摘要|交易类型|交易分类/.test(x));
+  const iPeer = h.findIndex(x => /交易对方|对手信息|商户/.test(x));
   const iItem = h.findIndex(x => /商品|说明/.test(x));
   const iDir  = h.findIndex(x => /收\/支|收支/.test(x));
-  const iAmt  = h.findIndex(x => /金额|支出/.test(x));
+  const iAmt  = h.findIndex(x => /交易金额|金额|支出/.test(x));
+  const iBal  = h.findIndex(x => /联机余额|账户余额|余额/.test(x));
   const iPay  = h.findIndex(x => /支付方式|收\/付款方式/.test(x));
   const iStat = h.findIndex(x => /状态/.test(x));
 
@@ -754,22 +758,53 @@ function parseBillRows(rows, fileName) {
     if (c.length < 3) continue;
     const timeStr = parseExcelDateIfSerial(c[iTime] || '').replace(/\//g, '-').slice(0, 16);
     if (!/\d{4}-\d{1,2}-\d{1,2}/.test(timeStr)) continue;
+
+    // Capture latest running balance if present (useful for aligning real card balance!)
+    if (pdfMeta && iBal >= 0 && c[iBal]) {
+      const bVal = parseFloat(String(c[iBal]).replace(/[¥￥,\s]/g, ''));
+      if (!isNaN(bVal)) pdfMeta.latestBalance = bVal;
+    }
+
     const status = iStat >= 0 ? (c[iStat] || '') : '';
     if (/关闭|失败|已全额退款/.test(status)) continue;
-    const dir = iDir >= 0 ? (c[iDir] || '') : '支出';
-    if (/^收入$/.test(dir)) continue;
 
-    const amount = Math.abs(parseFloat((c[iAmt] || '').replace(/[¥￥,\s]/g, '')));
-    if (!amount || isNaN(amount)) continue;
+    const rawAmtStr = String(c[iAmt] || '').replace(/[¥￥,\s]/g, '');
+    const signedAmt = parseFloat(rawAmtStr);
+    if (!signedAmt || isNaN(signedAmt)) continue;
 
-    const peer = iPeer >= 0 ? (c[iPeer] || '') : '';
-    const item = iItem >= 0 ? (c[iItem] || '') : '';
-    let merchant = peer || item || '消费记录';
+    // STRICT direction check: never count incomes, refunds, or neutral '/' rows as expenses!
+    let dir = '支出';
+    if (iDir >= 0) {
+      dir = (c[iDir] || '').trim();
+      if (!/支出/.test(dir)) continue; // skips 收入, /, 不计收支, 中性交易
+    } else {
+      // Bank statement without 收/支 column (e.g. CMB): ONLY negative amounts are outflows!
+      if (signedAmt > 0) continue;
+    }
+
+    const amount = Math.abs(signedAmt);
+    const summary = iSum >= 0 ? (c[iSum] || '').trim() : '';
+    const peer = iPeer >= 0 ? (c[iPeer] || '').trim() : '';
+    const item = iItem >= 0 ? (c[iItem] || '').trim() : '';
+    let merchant = peer || item || summary || '消费记录';
     if (item && item !== '/' && item !== peer && merchant.length < 10) merchant = `${peer}·${item}`;
-    merchant = merchant.slice(0, 22);
+    if (summary && !merchant.includes(summary) && /黄金|银证|理财|基金|信用卡|转账/.test(summary)) {
+      merchant = `${summary}·${merchant}`;
+    }
+    merchant = merchant.slice(0, 26);
 
-    const payMethod = iPay >= 0 ? (c[iPay] || fileChannel) : fileChannel;
-    out.push({ date: timeStr, merchant, amount, payMethod, dir, fileChannel });
+    const payMethod = pdfMeta?.bankLabel || (iPay >= 0 ? (c[iPay] || fileChannel) : fileChannel);
+    out.push({
+      date: timeStr.length === 10 ? `${timeStr} 12:00` : timeStr,
+      merchant,
+      summary,
+      peer,
+      amount,
+      payMethod,
+      dir,
+      fileChannel,
+      accountHolderName: pdfMeta?.accountHolderName || ''
+    });
   }
   return out;
 }
@@ -796,16 +831,27 @@ function resolveOrAutoCreateAccount(payMethod, fileChannel) {
   return byName || state.accounts.find(a => a.id === state.defaultAccountId) || state.accounts[0];
 }
 
-function runSmartImportAnalysis(rawRecords) {
+function runSmartImportAnalysis(rawRecords, importMeta = null) {
   const uncertain = [], highlights = [], normals = [];
+  const INVEST_RE = /提现|充值|余额宝|零钱通|朝朝宝|理财|基金|黄金账户|账户金|积存金|贵金属|银证转账|第三方存管|证券|期货|定期存款|结构性存款|还信用卡|信用卡还款|花呗还款|白条还款|不计收支|转入零钱通/;
+
   for (const rec of rawRecords) {
+    const fullText = `${rec.summary || ''} ${rec.merchant || ''} ${rec.peer || ''} ${rec.dir || ''}`;
     const last4 = extractLast4(rec.merchant) || extractLast4(rec.payMethod);
 
-    // Layer 1: Internal transfer / repayment detection
-    if (/提现|充值|余额宝|零钱通|还信用卡|信用卡还款|不计收支|转入零钱通/.test(rec.merchant + rec.dir)) {
-      highlights.push({ ...rec, reason: '识别为内部资金流转（不计入消费）' });
+    // Layer 1A: Investment / Gold / Securities / Wealth Management / Credit Card Repayment (NOT consumption!)
+    if (INVEST_RE.test(fullText)) {
+      highlights.push({ ...rec, reason: '投资理财 / 黄金证券 / 还款周转（不计入消费）' });
       continue;
     }
+
+    // Layer 1B: Same-name self-transfer detected from bank PDF header (户名)!
+    if (/转账|汇款|互转/.test(fullText) && rec.accountHolderName && (rec.peer === rec.accountHolderName || rec.merchant.includes(rec.accountHolderName))) {
+      highlights.push({ ...rec, reason: `同名自有账户互转（不计入消费）` });
+      continue;
+    }
+
+    // Layer 1C: Transfer to another card with last-4 digits
     if (/转账|互转/.test(rec.merchant) && last4) {
       if (state.learnedRules.selfCardLast4s.includes(last4)) {
         highlights.push({ ...rec, reason: `尾号 (${last4}) 在自有卡记忆中 → 自动归为内部转账` });
@@ -835,11 +881,15 @@ function runSmartImportAnalysis(rawRecords) {
       }
     }
 
-    const cat = /乘车码|地铁|公交|滴滴|高德|停车/.test(rec.merchant) ? '通勤' : (/咖啡|瑞幸|星巴克|奶茶/.test(rec.merchant) ? '咖啡' : (/超市|盒马|永辉|沃尔玛/.test(rec.merchant) ? '超市' : (/美团|饿了么|火锅|餐|饭|面/.test(rec.merchant) ? '餐饮' : (/淘宝|京东|拼多多|服饰/.test(rec.merchant) ? '购物' : '其他'))));
-    const isEss = state.learnedRules.essentialMerchants.some(kw => rec.merchant.includes(kw)) || ['通勤', '超市', '咖啡'].includes(cat);
+    const cat = /乘车码|地铁|公交|滴滴|高德|停车/.test(fullText) ? '通勤'
+      : (/咖啡|瑞幸|星巴克|奶茶/.test(fullText) ? '咖啡'
+      : (/超市|盒马|永辉|沃尔玛|山姆/.test(fullText) ? '超市'
+      : (/美团|三快|饿了么|火锅|餐饮|金拱门|麦当劳|肯德基|饭|面/.test(fullText) ? '餐饮'
+      : (/淘宝|京东|拼多多|服饰/.test(fullText) ? '购物' : '其他'))));
+    const isEss = state.learnedRules.essentialMerchants.some(kw => fullText.includes(kw)) || ['通勤', '超市', '咖啡'].includes(cat);
     normals.push({ ...rec, category: cat, feeling: isEss ? 'essential' : 'neutral' });
   }
-  stagingResult = { uncertain, highlights, normals };
+  stagingResult = { uncertain, highlights, normals, meta: importMeta };
   renderImportStaging();
   renderNav();
 }
@@ -1001,19 +1051,28 @@ async function parsePDFBuffer(arrayBuffer, fileName) {
     return { records: [], isImagePdf: true };
   }
 
-  // First try structured table parser (works for Alipay/WeChat PDFs with standard headers!)
-  const tableRecords = parseBillRows(allLines, fileName);
-  if (tableRecords.length > 0) return { records: tableRecords, isImagePdf: false };
-
-  // Detect bank & card last-4 digits from top header text
+  // Detect bank, account holder name (户名), and card last-4 digits from PDF header BEFORE table parsing!
   const headerText = allLines.slice(0, 20).map(r => r.join(' ')).join(' ');
   const bankMatch = (headerText + ' ' + fileName).match(/(招商|工商|建设|农业|中国|交通|浦发|中信|光大|民生|广发|平安|兴业|邮储|北京|上海|宁波)银行?/);
   const isCreditPdf = /信用卡|贷记卡|账单明细|应还款额/.test(headerText + ' ' + fileName);
-  const cardNumMatch = headerText.match(/(?:卡号|账号|账户)[^\d]{0,8}[\d\*Xx\s]{6,20}(\d{4})/);
+  const cardNumMatch = headerText.match(/(?:卡号|账号|账户)[^\d]{0,8}[\d\*Xx\s]{6,22}(\d{4})/);
   const last4 = cardNumMatch ? cardNumMatch[1] : '';
+  const holderMatch = headerText.match(/户\s*名\s*[：:]\s*([^\s|账号Account]+)/);
+  const accountHolderName = holderMatch ? holderMatch[1].trim() : '';
   const bankLabel = (bankMatch ? bankMatch[1] + (isCreditPdf ? '信用卡' : '储蓄卡') : (isCreditPdf ? '信用卡' : '银行卡')) + (last4 ? `(${last4})` : '');
 
-  // Bank statement line-by-line heuristic parser
+  const pdfMeta = {
+    bankLabel,
+    accountHolderName,
+    fileChannel: isCreditPdf ? '信用卡' : '储蓄卡',
+    latestBalance: null
+  };
+
+  // Try structured table parser first (works for CMB, Alipay, WeChat PDFs with headers!)
+  const tableRecords = parseBillRows(allLines, fileName, pdfMeta);
+  if (tableRecords.length > 0) return { records: tableRecords, isImagePdf: false, meta: pdfMeta };
+
+  // Fallback: Bank statement line-by-line heuristic parser
   const records = [];
   const dateRe = /(\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2}|\b20\d{6}\b)/;
   const amtRe = /([+-]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})/g;
@@ -1031,7 +1090,12 @@ async function parsePDFBuffer(arrayBuffer, fileName) {
     const amtMatches = [...line.matchAll(amtRe)].map(m => m[1].replace(/\s+/g, ''));
     if (amtMatches.length === 0) continue;
 
-    // Pick transaction amount (negative sign preferred; otherwise first amount before running balance)
+    // If 2+ amounts on line, second is typically running balance
+    if (amtMatches.length >= 2) {
+      const bVal = parseFloat(amtMatches[1].replace(/[+,¥￥\s]/g, ''));
+      if (!isNaN(bVal)) pdfMeta.latestBalance = bVal;
+    }
+
     let chosenRaw = amtMatches.find(a => a.startsWith('-'));
     let isExpense = !!chosenRaw;
     if (!chosenRaw) {
@@ -1047,7 +1111,6 @@ async function parsePDFBuffer(arrayBuffer, fileName) {
     const amount = Math.abs(parseFloat(chosenRaw.replace(/[+,¥￥\s-]/g, '')));
     if (!amount || isNaN(amount)) continue;
 
-    // Extract clean merchant/summary by stripping date, time, amounts, currency words
     let summary = line
       .replace(dateRe, '')
       .replace(/\b\d{2}:\d{2}(:\d{2})?\b/g, '')
@@ -1056,18 +1119,21 @@ async function parsePDFBuffer(arrayBuffer, fileName) {
       .replace(/\s+/g, ' ')
       .trim();
     if (!summary || summary.length < 2) summary = '银行卡消费';
-    summary = summary.slice(0, 22);
+    summary = summary.slice(0, 26);
 
     records.push({
       date: fullDate,
       merchant: summary,
+      summary,
+      peer: '',
       amount,
       payMethod: bankLabel,
       dir: '支出',
-      fileChannel: isCreditPdf ? '信用卡' : '储蓄卡'
+      fileChannel: isCreditPdf ? '信用卡' : '储蓄卡',
+      accountHolderName
     });
   }
-  return { records, isImagePdf: false };
+  return { records, isImagePdf: false, meta: pdfMeta };
 }
 
 async function parseSingleBuffer(buf, fileName) {
@@ -1088,6 +1154,7 @@ async function processUploadedFiles(files) {
   let all = [];
   let sawImagePdf = false;
   let cancelled = false;
+  let latestMeta = null;
   showToast('正在本地解析账单…');
   try {
     for (const f of files) {
@@ -1095,6 +1162,7 @@ async function processUploadedFiles(files) {
       const res = await parseSingleBuffer(buf, f.name);
       if (res.cancelled) { cancelled = true; break; }
       if (res.isImagePdf) sawImagePdf = true;
+      if (res.meta && res.meta.latestBalance !== null) latestMeta = res.meta;
       all = all.concat(res.records || []);
     }
   } catch (err) {
@@ -1113,8 +1181,8 @@ async function processUploadedFiles(files) {
     }
     return;
   }
-  runSmartImportAnalysis(all);
-  showToast(`已成功解析 ${all.length} 条流水，请核对预览`);
+  runSmartImportAnalysis(all, latestMeta);
+  showToast(`已解析 ${all.length} 条流出记录，已自动剔除投资/互转`);
 }
 
 function runMockMultiChannelImport() {
@@ -1160,28 +1228,53 @@ function renderImportStaging() {
     }).join('');
   } else uBox.classList.add('hidden');
 
-  document.getElementById('stagingHighlightList').innerHTML = stagingResult.highlights.map(h => `<div class="card card-sm row-between text-xs" style="padding:10px 12px;"><div style="min-width:0;"><div class="font-medium truncate">${h.merchant}</div><div class="text-2xs" style="color:var(--accent-lavender);">${h.reason}</div></div><span class="tabular-nums text-muted">¥${h.amount.toFixed(0)}</span></div>`).join('');
-  document.getElementById('stagingNormalList').innerHTML = stagingResult.normals.map(n => `<div class="card card-sm row-between text-xs" style="padding:8px 12px;"><span class="truncate">${n.merchant} <span class="text-muted">· ${n.category}</span></span><span class="font-medium tabular-nums">¥${n.amount.toFixed(2)}</span></div>`).join('');
+  const hiShown = stagingResult.highlights.slice(0, 12);
+  const hiExtra = stagingResult.highlights.length - hiShown.length;
+  document.getElementById('stagingHighlightList').innerHTML =
+    hiShown.map(h => `<div class="card card-sm row-between text-xs" style="padding:10px 12px;"><div style="min-width:0;"><div class="font-medium truncate">${h.merchant}</div><div class="text-2xs" style="color:var(--accent-lavender);">${h.reason}</div></div><span class="tabular-nums text-muted">¥${h.amount.toFixed(0)}</span></div>`).join('')
+    + (hiExtra > 0 ? `<div class="text-2xs text-muted" style="text-align:center; padding:4px 0;">…以及另外 ${hiExtra} 笔投资/黄金/互转已自动过滤</div>` : '');
+
+  const normShown = stagingResult.normals.slice(0, 30);
+  const normExtra = stagingResult.normals.length - normShown.length;
+  document.getElementById('stagingNormalList').innerHTML =
+    normShown.map(n => `<div class="card card-sm row-between text-xs" style="padding:8px 12px;"><span class="truncate">${n.date.slice(0,10)} · ${n.merchant} <span class="text-muted">· ${n.category}</span></span><span class="font-medium tabular-nums">¥${n.amount.toFixed(2)}</span></div>`).join('')
+    + (normExtra > 0 ? `<div class="text-2xs text-muted" style="text-align:center; padding:4px 0;">…共 ${stagingResult.normals.length} 笔真实消费</div>` : '');
 }
 
 function cancelImportStaging() { stagingResult = null; renderImportStaging(); renderNav(); }
 function commitImportStaging() {
   if (!stagingResult) return;
   let added = 0;
+  let lastAcc = null;
   stagingResult.normals.forEach(n => {
     const acc = resolveOrAutoCreateAccount(n.payMethod, n.fileChannel);
+    lastAcc = acc;
     state.transactions.unshift({ id: 'imp_' + Date.now() + Math.random().toString(36).slice(2, 6), kind: 'expense', date: n.date, merchant: n.merchant, amount: n.amount, category: n.category, accountId: acc.id, feeling: n.feeling, reflection: null });
     added++;
   });
   stagingResult.uncertain.forEach(u => {
     if (u.resolved === 'essential' || u.resolved === 'normal' || u.resolved === 'expense') {
       const acc = resolveOrAutoCreateAccount(u.rec.payMethod, u.rec.fileChannel);
+      lastAcc = acc;
       state.transactions.unshift({ id: 'imp_' + Date.now() + Math.random().toString(36).slice(2, 6), kind: 'expense', date: u.rec.date, merchant: u.rec.merchant, amount: u.rec.amount, category: u.type === 'essential_merchant' ? '超市' : '其他', accountId: acc.id, feeling: u.resolved === 'essential' ? 'essential' : 'neutral', reflection: null });
       added++;
     }
   });
+
+  // Sort transactions newest-first
+  state.transactions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  // Auto-calibrate bank card balance from PDF's exact latest running balance (联机余额)!
+  if (stagingResult.meta && stagingResult.meta.latestBalance !== null && lastAcc && lastAcc.type === 'liquid') {
+    const totalOut = state.transactions.filter(t => t.kind === 'expense' && t.accountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
+    const trOut = state.transactions.filter(t => t.kind === 'transfer' && t.fromAccountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
+    const trIn = state.transactions.filter(t => t.kind === 'transfer' && t.toAccountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
+    lastAcc.initialBalance = stagingResult.meta.latestBalance + totalOut + trOut - trIn;
+    lastAcc.verifiedAt = '已按流水对齐 ✓';
+  }
+
   stagingResult = null; saveState(); renderImportStaging(); renderAll(); switchTab('ledger');
-  showToast(`已入账 ${added} 笔，自动识别的卡尾号已同步到资产页`);
+  showToast(`已入账 ${added} 笔真实消费，并自动过滤黄金/证券/同名互转 ✓`);
 }
 
 function renderMemoryChips() {
@@ -1485,7 +1578,106 @@ function toggleTxCollapse() { ledgerCollapsed = !ledgerCollapsed; renderLedger()
 function cycleTxFeeling(id) { const t = state.transactions.find(x => x.id === id); if (!t) return; t.feeling = FEELINGS[(FEELINGS.findIndex(x => x.id === t.feeling) + 1) % FEELINGS.length].id; saveState(); renderAll(); }
 function deleteTx(id) { state.transactions = state.transactions.filter(t => t.id !== id); saveState(); renderAll(); }
 
-// ==================== REPORTS ====================
+// ==================== REPORTS & CUSTOM TIMELINE PIE CHART ====================
+let piePreset = '1y';
+const PIE_COLORS = ['#6F6392', '#528069', '#C2735C', '#B7863D', '#6C8EA4', '#A87CA0', '#8E879E'];
+
+function setPiePreset(preset) {
+  piePreset = preset;
+  const customBox = document.getElementById('pieCustomRange');
+  if (customBox) {
+    customBox.classList.toggle('hidden', preset !== 'custom');
+    if (preset === 'custom') {
+      const sEl = document.getElementById('pieStartDate');
+      const eEl = document.getElementById('pieEndDate');
+      if (!sEl.value) sEl.value = shiftDaysISO(-90);
+      if (!eEl.value) eEl.value = getTodayISO();
+    }
+  }
+  renderCategoryPie();
+}
+
+function renderCategoryPie() {
+  document.querySelectorAll('.pie-preset-btn').forEach(btn => {
+    const on = btn.getAttribute('data-pie-preset') === piePreset;
+    btn.style.backgroundColor = on ? 'var(--accent-lavender-soft)' : 'transparent';
+    btn.style.borderColor = on ? 'var(--accent-lavender)' : 'var(--border-hairline)';
+    btn.style.color = on ? 'var(--accent-lavender)' : 'var(--text-sub)';
+  });
+
+  const today = getTodayISO();
+  let start = today.slice(0, 7) + '-01';
+  let end = today;
+  if (piePreset === '3m') start = shiftDaysISO(-90);
+  else if (piePreset === '1y') start = shiftDaysISO(-365);
+  else if (piePreset === 'custom') {
+    start = document.getElementById('pieStartDate')?.value || shiftDaysISO(-90);
+    end = document.getElementById('pieEndDate')?.value || today;
+  }
+
+  const expenses = state.transactions.filter(t => {
+    if (t.kind !== 'expense') return false;
+    const d = (t.date || '').slice(0, 10);
+    return d >= start && d <= end;
+  });
+
+  const box = document.getElementById('categoryPieContainer');
+  if (!box) return;
+  const total = expenses.reduce((s, t) => s + Number(t.amount || 0), 0);
+  if (total <= 0) {
+    box.innerHTML = `<div class="text-xs text-muted" style="padding:20px 0;">该时间段（${start} ~ ${end}）暂无支出记录</div>`;
+    return;
+  }
+
+  const catMap = {};
+  expenses.forEach(t => {
+    const k = t.category || '其他';
+    catMap[k] = (catMap[k] || 0) + Number(t.amount || 0);
+  });
+  const slices = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
+
+  // Pure SVG Donut Pie Chart
+  const r = 56, cx = 74, cy = 74, circ = 2 * Math.PI * r;
+  let offset = 0;
+  const arcs = slices.map(([cat, val], idx) => {
+    const frac = val / total;
+    const len = frac * circ;
+    const color = PIE_COLORS[idx % PIE_COLORS.length];
+    const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="20" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
+    offset += len;
+    return seg;
+  }).join('');
+
+  const svg = `
+    <svg viewBox="0 0 148 148" width="148" height="148" style="flex-shrink:0;">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="20"/>
+      ${arcs}
+      <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="11" fill="var(--text-muted)">总支出</text>
+      <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="14" font-weight="600" fill="var(--text-main)">¥${Math.round(total).toLocaleString('zh-CN')}</text>
+    </svg>
+  `;
+
+  const legend = `
+    <div class="stack-sm" style="flex:1; min-width:170px;">
+      ${slices.map(([cat, val], idx) => {
+        const pct = Math.round((val / total) * 100);
+        const color = PIE_COLORS[idx % PIE_COLORS.length];
+        return `
+          <div class="row-between text-xs">
+            <span class="row-center" style="gap:7px;">
+              <i style="width:9px; height:9px; border-radius:999px; background-color:${color}; display:inline-block;"></i>
+              <span>${cat}</span>
+            </span>
+            <span class="tabular-nums font-medium">¥${Math.round(val).toLocaleString('zh-CN')} <span class="text-muted">(${pct}%)</span></span>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+
+  box.innerHTML = svg + legend;
+}
+
 function switchReportMode(mode) { reportMode = mode; document.getElementById('report-month').classList.toggle('hidden', mode !== 'month'); document.getElementById('report-year').classList.toggle('hidden', mode !== 'year'); renderReports(); }
 function setReflection(txId, val) {
   const t = state.transactions.find(x => x.id === txId); if (!t) return;
@@ -1505,6 +1697,7 @@ function renderReports() {
   const bM = document.getElementById('repBtnMonth'), bY = document.getElementById('repBtnYear');
   bM.style.backgroundColor = reportMode === 'month' ? 'var(--accent-lavender-soft)' : 'transparent'; bM.style.color = reportMode === 'month' ? 'var(--accent-lavender)' : 'var(--text-sub)';
   bY.style.backgroundColor = reportMode === 'year' ? 'var(--accent-lavender-soft)' : 'transparent'; bY.style.color = reportMode === 'year' ? 'var(--accent-lavender)' : 'var(--text-sub)';
+  renderCategoryPie();
 
   const th = Number(state.guardThreshold || 150);
   const refBody = document.getElementById('reflectionBody');
