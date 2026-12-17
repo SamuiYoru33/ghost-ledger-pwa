@@ -410,6 +410,7 @@ function getMetrics() {
   const todaySpent = expenses.filter(t => t.date.startsWith(todayStr)).reduce((s, t) => s + t.amount, 0);
 
   const computedAccounts = state.accounts.filter(a => a.enabled).map(acc => {
+    const isCalibrated = Boolean(acc.verifiedAt || Number(acc.initialBalance || 0) !== 0 || Number(acc.initialDebt || 0) !== 0);
     if (acc.type === 'liquid') {
       let bal = Number(acc.initialBalance || 0);
       state.transactions.forEach(t => {
@@ -419,21 +420,22 @@ function getMetrics() {
           if (t.toAccountId === acc.id) bal += t.amount;
         }
       });
-      return { ...acc, currentValue: bal };
+      return { ...acc, isCalibrated, currentValue: bal };
     } else {
       let debt = Number(acc.initialDebt || 0);
       state.transactions.forEach(t => {
         if (t.kind === 'expense' && t.accountId === acc.id) debt += t.amount;
         if (t.kind === 'transfer' && t.toAccountId === acc.id) debt -= t.amount;
       });
-      return { ...acc, currentValue: Math.max(0, debt) };
+      return { ...acc, isCalibrated, currentValue: Math.max(0, debt) };
     }
   });
 
   const liquidAccounts = computedAccounts.filter(a => a.type === 'liquid');
   const creditAccounts = computedAccounts.filter(a => a.type === 'credit');
-  const liquidTotal = liquidAccounts.reduce((s, a) => s + a.currentValue, 0);
-  const creditTotal = creditAccounts.reduce((s, a) => s + a.currentValue, 0);
+  const calibratedCount = computedAccounts.filter(a => a.isCalibrated).length;
+  const liquidTotal = liquidAccounts.filter(a => a.isCalibrated).reduce((s, a) => s + a.currentValue, 0);
+  const creditTotal = creditAccounts.filter(a => a.isCalibrated).reduce((s, a) => s + a.currentValue, 0);
   const netAssets = liquidTotal - creditTotal;
 
   const upcomingList = [];
@@ -447,7 +449,7 @@ function getMetrics() {
   });
   upcomingList.sort((a, b) => a.daysUntil - b.daysUntil);
 
-  return { fixedTotal, spentTotal, disposable, daysToPayday, dailySafe, todaySpent, liquidAccounts, creditAccounts, liquidTotal, creditTotal, netAssets, upcoming: upcomingList[0] || null };
+  return { fixedTotal, spentTotal, disposable, daysToPayday, dailySafe, todaySpent, liquidAccounts, creditAccounts, calibratedCount, liquidTotal, creditTotal, netAssets, upcoming: upcomingList[0] || null };
 }
 
 // ==================== QUICK PARSER & VOICE ====================
@@ -820,15 +822,32 @@ function resolveOrAutoCreateAccount(payMethod, fileChannel) {
     const existing = state.accounts.find(a => a.last4 === last4);
     if (existing) return existing;
     const isCredit = /信用|贷记|花呗/.test(payMethod);
-    const bankMatch = payMethod.match(/(招商|工商|建设|农业|中国|交通|浦发|中信|光大|民生|广发|平安|兴业|邮储|北京|上海|宁波)银行?/);
+    const bankMatch = payMethod.match(/(招商|工商|建设|农业|中国|交通|浦发|中信|光大|民生|广发|平安|兴业|邮储|北京|上海|宁波)/);
     const bankName = bankMatch ? bankMatch[1] + (isCredit ? '信用卡' : '储蓄卡') : (isCredit ? '信用卡' : '银行卡');
-    const newAcc = { id: 'acc_' + last4 + '_' + Date.now(), name: bankName, last4, type: isCredit ? 'credit' : 'liquid', enabled: true, initialBalance: 0, initialDebt: 0, dueDay: isCredit ? 22 : null, bindNote: fileChannel === '微信支付' && isCredit ? '微信绑卡' : '', verifiedAt: null };
+    const newAcc = { id: 'acc_' + last4 + '_' + Date.now(), name: bankName, last4, type: isCredit ? 'credit' : 'liquid', enabled: true, initialBalance: 0, initialDebt: 0, dueDay: isCredit ? 22 : null, bindNote: fileChannel === '微信支付' && isCredit ? '微信绑卡' : '', verifiedAt: null, lastStatementBalance: null };
     state.accounts.push(newAcc);
     if (!state.learnedRules.selfCardLast4s.includes(last4)) state.learnedRules.selfCardLast4s.push(last4);
     return newAcc;
   }
   const byName = state.accounts.find(a => a.enabled && (payMethod.includes(a.name.slice(0, 2)) || fileChannel.includes(a.name.slice(0, 2))));
   return byName || state.accounts.find(a => a.id === state.defaultAccountId) || state.accounts[0];
+}
+
+function classifyMerchant(fullText, merchantName = '') {
+  if (/咖啡|瑞幸|星巴克|库迪|Manner|喜茶|奈雪|霸王茶姬|蜜雪|茶百道|奶茶|茶饮/i.test(fullText)) return '咖啡茶饮';
+  if (/美团|三快|汉海信息|大众点评|饿了么|食府|餐厅|餐饮|饭店|酒楼|火锅|烧烤|金拱门|麦当劳|肯德基|必胜客|小吃|面馆|烘焙|蛋糕|外卖|拉面|烤肉|料理/i.test(fullText)) return '餐饮美食';
+  if (/超市|盒马|山姆|永辉|沃尔玛|大润发|华润万家|朴朴|叮咚|便利店|美宜佳|美加|全家|罗森|7-11|水果|生鲜|百货/i.test(fullText)) return '超市便利';
+  if (/顺易通|捷停车|停车|汽车|小米汽车|小米景明|车险|财产保险|保险|加油|石化|石油|充电|ETC|高速|地铁|乘车码|公交|滴滴|高德|曹操|12306|铁路|航空|机票|携程|飞猪|去哪儿/i.test(fullText)) return '汽车出行';
+  if (/腾讯游戏|游戏|Steam|网易|影院|电影|猫眼|淘票票|大麦|演唱会|KTV|剧本杀|健身|台球|会员|视频|音乐|B站|爱奇艺|优酷/i.test(fullText)) return '休闲娱乐';
+  if (/淘宝|天猫|京东|拼多多|唯品会|得物|时装|服饰|服装|鞋|优衣库|ZARA|小米商城|Apple|苹果|数码|商贸|商城/i.test(fullText)) return '网购服饰';
+  if (/医院|诊所|药房|药店|体检|口腔|牙科|医药|医疗/i.test(fullText)) return '医疗健康';
+  if (/物业|电网|供电|水务|燃气|房租|移动|联通|电信|宽带|话费/i.test(fullText)) return '居家通讯';
+  if (/小额贷款|消费金融|分期|借呗|微粒贷/i.test(fullText)) return '借贷分期';
+  if (/群收款|红包|随礼|聚餐|AA/i.test(fullText)) return '社交人情';
+  // Pure 2-3 Chinese character personal name (e.g. individual transfer / AA / small vendor)
+  const cleanM = (merchantName || '').trim();
+  if (/^[\u4e00-\u9fa5]{2,3}$/.test(cleanM) && !/快捷支付|银联|超市|餐饮|地铁|公交|外卖|其他/.test(cleanM)) return '社交人情';
+  return '其他';
 }
 
 function runSmartImportAnalysis(rawRecords, importMeta = null) {
@@ -873,7 +892,7 @@ function runSmartImportAnalysis(rawRecords, importMeta = null) {
     if (rec.amount >= 300 && /山姆|开市客|Costco|大润发|麦德龙/.test(rec.merchant)) {
       const kw = rec.merchant.slice(0, 2);
       if (state.learnedRules.essentialMerchants.includes(kw)) {
-        normals.push({ ...rec, category: '超市', feeling: 'essential', note: '记忆白名单→刚需' });
+        normals.push({ ...rec, category: '超市便利', feeling: 'essential', note: '记忆白名单→刚需' });
         continue;
       } else {
         uncertain.push({ id: 'u_' + Math.random().toString(36).slice(2, 7), type: 'essential_merchant', keyword: kw, rec, question: `「${rec.merchant} · ¥${rec.amount}」金额较大 — 以后把「${kw}」永久归为日常刚需（免 7 天回看）吗？`, resolved: null });
@@ -881,12 +900,8 @@ function runSmartImportAnalysis(rawRecords, importMeta = null) {
       }
     }
 
-    const cat = /乘车码|地铁|公交|滴滴|高德|停车/.test(fullText) ? '通勤'
-      : (/咖啡|瑞幸|星巴克|奶茶/.test(fullText) ? '咖啡'
-      : (/超市|盒马|永辉|沃尔玛|山姆/.test(fullText) ? '超市'
-      : (/美团|三快|饿了么|火锅|餐饮|金拱门|麦当劳|肯德基|饭|面/.test(fullText) ? '餐饮'
-      : (/淘宝|京东|拼多多|服饰/.test(fullText) ? '购物' : '其他'))));
-    const isEss = state.learnedRules.essentialMerchants.some(kw => fullText.includes(kw)) || ['通勤', '超市', '咖啡'].includes(cat);
+    const cat = classifyMerchant(fullText, rec.peer || rec.merchant);
+    const isEss = state.learnedRules.essentialMerchants.some(kw => fullText.includes(kw)) || ['超市便利', '医疗健康', '居家通讯'].includes(cat);
     normals.push({ ...rec, category: cat, feeling: isEss ? 'essential' : 'neutral' });
   }
   stagingResult = { uncertain, highlights, normals, meta: importMeta };
@@ -1041,9 +1056,37 @@ async function parsePDFBuffer(arrayBuffer, fileName) {
       row.items.push({ x, str });
     }
     rows.sort((a, b) => b.y - a.y);
+    // Merge wrapped counterparty lines (e.g. CMB PDF long merchant names wrapping above/below a date row)
+    for (let idx = 0; idx < rows.length; idx++) {
+      rows[idx].items.sort((a, b) => a.x - b.x);
+      const r = rows[idx];
+      const hasDate = r.items.some(i => /^\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2}$/.test(i.str));
+      if (!hasDate && r.items.length === 1 && r.items[0].x >= 370 && !/^\d+\/\d+$/.test(r.items[0].str)) {
+        const prev = rows[idx - 1];
+        const next = rows[idx + 1];
+        const prevHasDate = prev && prev.items.some(i => /^\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2}$/.test(i.str));
+        const nextHasDate = next && next.items.some(i => /^\d{4}[-\/\.]\d{1,2}[-\/\.]\d{1,2}$/.test(i.str));
+        if (nextHasDate && Math.abs(r.y - next.y) <= 18) {
+          next.items.push({ x: r.items[0].x, str: r.items[0].str });
+          r._merged = true;
+        } else if (prevHasDate && Math.abs(prev.y - r.y) <= 18) {
+          prev.items.push({ x: r.items[0].x, str: r.items[0].str });
+          r._merged = true;
+        }
+      }
+    }
     for (const r of rows) {
+      if (r._merged) continue;
       r.items.sort((a, b) => a.x - b.x);
-      allLines.push(r.items.map(i => i.str));
+      // Combine multiple items in the rightmost counterparty column (x >= 380) into one cell
+      const mergedCols = [];
+      let peerParts = [];
+      for (const it of r.items) {
+        if (it.x >= 380) peerParts.push(it.str);
+        else mergedCols.push(it.str);
+      }
+      if (peerParts.length) mergedCols.push(peerParts.join(''));
+      allLines.push(mergedCols);
     }
   }
 
@@ -1334,17 +1377,13 @@ function commitImportStaging() {
   // Sort transactions newest-first
   state.transactions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
-  // Auto-calibrate bank card balance from PDF's exact latest running balance (联机余额)!
+  // Store bank PDF's latest running balance ONLY as a reference hint (never silently fabricate/overwrite user savings!)
   if (stagingResult.meta && stagingResult.meta.latestBalance !== null && lastAcc && lastAcc.type === 'liquid') {
-    const totalOut = state.transactions.filter(t => t.kind === 'expense' && t.accountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
-    const trOut = state.transactions.filter(t => t.kind === 'transfer' && t.fromAccountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
-    const trIn = state.transactions.filter(t => t.kind === 'transfer' && t.toAccountId === lastAcc.id).reduce((s, t) => s + t.amount, 0);
-    lastAcc.initialBalance = stagingResult.meta.latestBalance + totalOut + trOut - trIn;
-    lastAcc.verifiedAt = '已按流水对齐 ✓';
+    lastAcc.lastStatementBalance = stagingResult.meta.latestBalance;
   }
 
   stagingResult = null; saveState(); renderImportStaging(); renderAll(); switchTab('ledger');
-  showToast(`已入账 ${added} 笔真实消费，并自动过滤黄金/证券/同名互转 ✓`);
+  showToast(`已入账 ${added} 笔真实消费，已自动过滤黄金/证券/同名互转 ✓`);
 }
 
 function renderMemoryChips() {
@@ -1446,10 +1485,14 @@ function openReconcileModal(accId) {
   const m = getMetrics();
   const acc = [...m.liquidAccounts, ...m.creditAccounts].find(a => a.id === accId); if (!acc) return;
   const isCredit = acc.type === 'credit';
+  const refBtn = (!isCredit && acc.lastStatementBalance != null)
+    ? `<button onclick="document.getElementById('realBalInput').value='${acc.lastStatementBalance.toFixed(2)}'" class="pill-btn text-2xs" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent; align-self:flex-start;">填入流水末日参考余额 ¥${acc.lastStatementBalance.toFixed(2)}</button>`
+    : '';
   document.getElementById('modalBox').innerHTML = `
-    <div class="row-between"><span class="text-sm font-semibold">核对 ${getAccLabel(acc)}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
-    <div class="subtle-row row-between text-xs"><span class="text-sub">${isCredit ? '系统推算本期应还' : '系统推算余额'}</span><span class="font-semibold tabular-nums">¥${acc.currentValue.toFixed(2)}</span></div>
-    <input id="realBalInput" type="number" step="0.01" placeholder="${isCredit ? '输入银行App未还账单' : '输入手机真实余额'}" class="input-box font-semibold tabular-nums" />
+    <div class="row-between"><span class="text-sm font-semibold">设置 / 核对 ${getAccLabel(acc)}</span><button onclick="closeModal()" class="text-xs text-muted">✕</button></div>
+    <div class="subtle-row row-between text-xs"><span class="text-sub">${isCredit ? '当前系统记录待还' : '当前系统记录余额'}</span><span class="font-semibold tabular-nums">${acc.isCalibrated ? '¥' + acc.currentValue.toFixed(2) : '尚未设置初始余额'}</span></div>
+    ${refBtn}
+    <input id="realBalInput" type="number" step="0.01" placeholder="${isCredit ? '输入银行App当前未还账单' : '输入手机里当前真实余额'}" class="input-box font-semibold tabular-nums" />
     <div class="row-center" style="justify-content:flex-end;">
       <button onclick="closeModal()" class="btn-ghost">取消</button>
       <button onclick="applyReconcile('${acc.id}', ${acc.currentValue}, ${isCredit})" class="btn-sage btn-tactile">确认对齐</button>
@@ -1459,7 +1502,8 @@ function openReconcileModal(accId) {
 }
 function applyReconcile(accId, calc, isCredit) {
   const raw = document.getElementById('realBalInput').value;
-  const real = raw === '' ? calc : parseFloat(raw);
+  if (raw === '') { showToast('请输入真实余额'); return; }
+  const real = parseFloat(raw);
   if (isNaN(real)) return;
   const acc = state.accounts.find(a => a.id === accId);
   if (acc) {
@@ -1467,7 +1511,7 @@ function applyReconcile(accId, calc, isCredit) {
     else acc.initialBalance += (real - calc);
     acc.verifiedAt = '已核对 ✓';
   }
-  saveState(); renderAll(); closeModal(); showToast('余额已对齐 ✓');
+  saveState(); renderAll(); closeModal(); showToast('余额已按真实数字对齐 ✓');
 }
 
 function openEditAccountModal(id) {
@@ -1591,17 +1635,23 @@ function renderHome() {
   } else remCard.classList.add('hidden');
 }
 
+const ALL_CATEGORIES = ['餐饮美食', '咖啡茶饮', '超市便利', '汽车出行', '网购服饰', '休闲娱乐', '社交人情', '医疗健康', '居家通讯', '借贷分期', '其他'];
+
 function renderLedger() {
   const m = getMetrics();
-  document.getElementById('netAssetsVal').textContent = `¥${m.netAssets.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
-  document.getElementById('liquidTotalVal').textContent = `¥${m.liquidTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
+  document.getElementById('netAssetsVal').textContent = m.calibratedCount > 0
+    ? `¥${m.netAssets.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
+    : '待核对设置';
+  document.getElementById('liquidTotalVal').textContent = m.calibratedCount > 0
+    ? `¥${m.liquidTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`
+    : '未设置余额';
   document.getElementById('creditTotalVal').textContent = `待还 ¥${m.creditTotal.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}`;
 
   document.getElementById('liquidAccountGrid').innerHTML = m.liquidAccounts.map(acc => `
     <div class="card card-sm stack-sm" style="padding:15px;">
       <div class="row-between text-xs"><span class="text-sub truncate">${getAccLabel(acc)}</span><span style="color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'}; flex-shrink:0;">${acc.verifiedAt || '待核对'}</span></div>
-      <div class="num-md tabular-nums">¥${acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>
-      <button onclick="openReconcileModal('${acc.id}')" class="text-xs font-medium" style="text-align:left; color:var(--accent-lavender);">核对余额 →</button>
+      <div class="num-md tabular-nums" style="color:${acc.isCalibrated ? 'var(--text-main)' : 'var(--text-muted)'};">${acc.isCalibrated ? '¥' + acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 }) : '待设置余额'}</div>
+      <button onclick="openReconcileModal('${acc.id}')" class="text-xs font-medium" style="text-align:left; color:var(--accent-lavender);">${acc.isCalibrated ? '核对余额 →' : (acc.lastStatementBalance != null ? `核对（流水参考 ¥${acc.lastStatementBalance.toFixed(0)}）→` : '设置真实余额 →')}</button>
     </div>
   `).join('');
 
@@ -1613,7 +1663,7 @@ function renderLedger() {
         <button onclick="openEditAccountModal('${acc.id}')" style="color:var(--accent-amber); text-decoration:underline dotted; flex-shrink:0;">每月${acc.dueDay || 22}号还 ✎</button>
       </div>
       <div class="row-between" style="align-items:baseline;">
-        <div class="num-md tabular-nums" style="color:var(--accent-warm);">待还 ¥${acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 })}</div>
+        <div class="num-md tabular-nums" style="color:${acc.isCalibrated ? 'var(--accent-warm)' : 'var(--text-muted)'};">${acc.isCalibrated ? '待还 ¥' + acc.currentValue.toLocaleString('zh-CN', { minimumFractionDigits: 2 }) : '待核对账单'}</div>
         <span class="text-2xs" style="color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'};">${acc.verifiedAt || '待核对'}</span>
       </div>
       <div class="row-between text-xs" style="padding-top:8px; border-top:1px solid var(--border-hairline);">
@@ -1634,18 +1684,19 @@ function renderLedger() {
   document.getElementById('ledgerChevron').style.transform = ledgerCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
   const wrap = document.getElementById('ledgerListWrap');
   wrap.classList.toggle('hidden', ledgerCollapsed);
-  wrap.innerHTML = list.map(t => {
+  wrap.innerHTML = list.slice(0, 120).map(t => {
     if (t.kind === 'transfer') {
       const fr = state.accounts.find(a => a.id === t.fromAccountId), to = state.accounts.find(a => a.id === t.toAccountId);
       return `<div class="row-between" style="padding:12px 0;"><div style="min-width:0;"><div class="text-sm font-medium truncate">⇄ ${t.merchant}</div><div class="text-2xs text-muted">${t.date.slice(5)} · ${getAccLabel(fr)} → ${getAccLabel(to)}</div></div><div class="row-center" style="flex-shrink:0;"><span class="text-2xs text-muted" style="padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle);">不计消费</span><span class="text-sm font-semibold tabular-nums">¥${t.amount.toFixed(0)}</span><button onclick="deleteTx('${t.id}')" class="text-xs text-muted">✕</button></div></div>`;
     }
     const acc = state.accounts.find(a => a.id === t.accountId);
     const f = FEELINGS.find(x => x.id === t.feeling) || FEELINGS[0];
-    return `<div class="row-between" style="padding:12px 0;"><div style="min-width:0;"><div class="text-sm font-medium truncate">${t.merchant}</div><div class="text-2xs text-muted">${t.date.slice(5)} · ${getAccLabel(acc)}</div></div><div class="row-center" style="flex-shrink:0;"><button onclick="cycleTxFeeling('${t.id}')" class="text-2xs font-medium" style="padding:3px 8px; border-radius:999px; background-color:${f.bg}; color:${f.color};">${f.label}</button><span class="text-sm font-semibold tabular-nums" style="min-width:54px; text-align:right;">-¥${t.amount.toFixed(0)}</span><button onclick="deleteTx('${t.id}')" class="text-xs text-muted">✕</button></div></div>`;
+    return `<div class="row-between" style="padding:12px 0;"><div style="min-width:0;"><div class="text-sm font-medium truncate">${t.merchant}</div><div class="row-center text-2xs text-muted" style="gap:5px; margin-top:2px;"><span>${t.date.slice(5)} · ${getAccLabel(acc)}</span><button onclick="cycleTxCategory('${t.id}')" style="padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);">${t.category || '其他'}</button></div></div><div class="row-center" style="flex-shrink:0;"><button onclick="cycleTxFeeling('${t.id}')" class="text-2xs font-medium" style="padding:3px 8px; border-radius:999px; background-color:${f.bg}; color:${f.color};">${f.label}</button><span class="text-sm font-semibold tabular-nums" style="min-width:54px; text-align:right;">-¥${t.amount.toFixed(0)}</span><button onclick="deleteTx('${t.id}')" class="text-xs text-muted">✕</button></div></div>`;
   }).join('') || `<div class="text-xs text-muted" style="text-align:center; padding:28px 0;">暂无记录</div>`;
 }
 function toggleTxCollapse() { ledgerCollapsed = !ledgerCollapsed; renderLedger(); }
 function cycleTxFeeling(id) { const t = state.transactions.find(x => x.id === id); if (!t) return; t.feeling = FEELINGS[(FEELINGS.findIndex(x => x.id === t.feeling) + 1) % FEELINGS.length].id; saveState(); renderAll(); }
+function cycleTxCategory(id) { const t = state.transactions.find(x => x.id === id); if (!t) return; const idx = ALL_CATEGORIES.indexOf(t.category || '其他'); t.category = ALL_CATEGORIES[(idx + 1) % ALL_CATEGORIES.length]; saveState(); renderAll(); showToast(`分类已改为「${t.category}」`); }
 function deleteTx(id) { state.transactions = state.transactions.filter(t => t.id !== id); saveState(); renderAll(); }
 
 // ==================== REPORTS & CUSTOM TIMELINE PIE CHART ====================
