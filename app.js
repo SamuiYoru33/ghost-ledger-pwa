@@ -695,18 +695,96 @@ function exitDemoMode() {
   showToast('已退出示例，回到你的真实账本 ✓');
 }
 
+function clearTransactionsOnly() {
+  const prevRaw = localStorage.getItem(STORAGE_KEY) || JSON.stringify(state);
+  const ok = commitMutation(s => {
+    s.transactions = [];
+    s.accounts.forEach(a => {
+      a.initialBalance = 0;
+      a.initialBalanceCents = 0;
+      a.initialDebt = 0;
+      a.initialDebtCents = 0;
+      a.reconciledBalanceCents = null;
+      a.reconciledDebtCents = null;
+      a.reconciledAt = null;
+      a.verifiedAt = null;
+      a.lastStatementBalance = null;
+      a.lastStatementBalanceDate = null;
+    });
+    s.fixedBills.forEach(b => {
+      b.paidThisMonth = false;
+      b.paidMonths = {};
+    });
+  });
+  if (!ok) return;
+  try { localStorage.setItem(PRE_RESTORE_SNAPSHOT_KEY, prevRaw); } catch (e) {}
+  pendingGuardPrompt = null;
+  stagingResult = null;
+  lastImportSnapshot = null;
+  skippedReflectionIds.clear();
+  closeModal();
+  renderAll();
+  showToast('已清空全部流水与余额核对，银行卡与设置均已保留 ✓', '撤销', () => rollbackLastRestore());
+}
+
 function clearAllToFresh() {
   if (isDemoMode) {
     exitDemoMode();
     return;
   }
-  if (!confirm('确定清空全部本地账单与设置，重新开始吗？（建议先导出 JSON 备份）')) return;
-  const fresh = createFreshState();
-  if (!saveState(fresh)) return;
-  state = fresh;
-  obStep = 1; obTempFixed = []; obDraft = null; isOnboardingReplay = false;
-  pendingGuardPrompt = null; stagingResult = null; lastImportSnapshot = null;
-  renderAll();
+  const txCount = state.transactions.length;
+  const accCount = state.accounts.filter(a => !a.archived).length;
+  let factoryConfirmArmed = false;
+
+  const factoryBtn = el('button', {
+    id: 'confirmFactoryResetBtn',
+    type: 'button',
+    className: 'btn-ghost',
+    style: 'width:100%; color:var(--accent-warm); border-color:var(--accent-warm-soft);',
+    onClick: () => {
+      if (!factoryConfirmArmed) {
+        factoryConfirmArmed = true;
+        factoryBtn.textContent = '再点一次确认：彻底清空账户、设置与流水';
+        factoryBtn.style.backgroundColor = 'var(--accent-warm-soft)';
+        return;
+      }
+      const fresh = createFreshState();
+      if (!saveState(fresh)) return;
+      state = fresh;
+      obStep = 1; obTempFixed = []; obDraft = null; isOnboardingReplay = false;
+      pendingGuardPrompt = null; stagingResult = null; lastImportSnapshot = null;
+      skippedReflectionIds.clear();
+      closeModal();
+      renderAll();
+      showToast('已恢复出厂设置，回到全新空白账本');
+    }
+  }, '彻底恢复出厂设置（清空账户、规则与流水）');
+
+  openModalWithNodes([
+    el('div', { className: 'row-between' },
+      el('span', { className: 'text-sm font-semibold' }, '选择要清理的范围'),
+      el('button', { type: 'button', className: 'text-xs text-muted', onClick: closeModal }, '✕')
+    ),
+    el('div', { className: 'subtle-row stack-sm text-xs' },
+      el('div', { className: 'font-semibold', style: 'color:var(--text-main);' }, `仅清空账单流水与余额核对（推荐）`),
+      el('div', { className: 'text-sub', style: 'line-height:1.55;' },
+        `清空当前 ${txCount} 笔消费/转账记录并重置余额核对状态，方便重新导账单或重校；`,
+        el('strong', null, `保留你的 ${accCount} 个账户、工资/存钱计划、固定刚需和本地规则`),
+        '，且可一键撤销。'
+      ),
+      el('button', {
+        id: 'clearTxOnlyBtn',
+        type: 'button',
+        className: 'btn-primary btn-tactile',
+        style: 'width:100%; margin-top:4px;',
+        onClick: clearTransactionsOnly
+      }, '仅清空流水（保留银行卡与设置）')
+    ),
+    el('div', { className: 'stack-sm text-xs', style: 'padding-top:4px;' },
+      factoryBtn,
+      el('button', { type: 'button', className: 'text-xs text-muted', style: 'padding:6px;', onClick: closeModal }, '取消')
+    )
+  ]);
 }
 
 function createObDraftFromState(src) {
