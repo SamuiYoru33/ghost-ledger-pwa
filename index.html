@@ -79,43 +79,71 @@
 
         <!-- ==================== TAB 1: HOME ==================== -->
         <section id="tab-home" class="stack-lg">
-          <div style="display:flex; flex-direction:column; align-items:center; padding-top:6px;">
-            <div id="ghostBubble" class="ghost-bubble" aria-live="polite">圣诞快到啦</div>
+          <div style="display:flex; flex-direction:column; align-items:center; padding-top:4px;">
+            <div id="ghostBubble" class="ghost-bubble" aria-live="polite">今天也稳稳当当</div>
 
-            <button id="pokeGhostBtn" type="button" style="width:140px; height:140px; display:flex; align-items:center; justify-content:center; border-radius:999px;" aria-label="戳一戳小幽灵">
-              <div id="homeGhostArt" style="width:136px; height:136px; display:flex; align-items:center; justify-content:center;"></div>
+            <button id="pokeGhostBtn" type="button" style="width:136px; height:136px; display:flex; align-items:center; justify-content:center; border-radius:999px;" aria-label="戳一戳小幽灵">
+              <div id="homeGhostArt" style="width:134px; height:134px; display:flex; align-items:center; justify-content:center;"></div>
             </button>
 
-            <button id="wardrobeBtn" type="button" class="pill-btn" style="background-color:var(--bg-card); color:var(--text-sub); margin-top:2px; font-size:11px;">
-              <span id="ghostBadgeLabel">🎄 圣诞季限定</span> <span class="text-muted">· 换装</span>
-            </button>
-
-            <div style="text-align:center; margin-top:16px;" class="stack-sm">
-              <div id="homeDisposableTitle" class="text-xs text-sub">本月真实可支配（已锁存钱目标）</div>
-              <button id="openPlanHeroBtn" type="button" title="点此调整本月基线或存钱目标">
-                <span id="homeDisposable" class="hero-num tabular-nums">¥0</span>
+            <div class="row-wrap" style="justify-content:center; gap:6px; margin-top:2px;">
+              <button id="wardrobeBtn" type="button" class="pill-btn" style="background-color:var(--bg-card); color:var(--text-sub); font-size:11px; min-height:28px; padding:4px 11px;">
+                <span id="ghostBadgeLabel">☕ 冰美式打工</span> <span class="text-muted">· 衣柜</span>
               </button>
+              <button id="androidCapturePill" type="button" class="hidden android-capture-pill btn-tactile">
+                <span id="androidCapturePillText">⚡ 自动抓账监听中</span>
+              </button>
+            </div>
+
+            <div style="text-align:center; margin-top:14px; width:100%;" class="stack-sm">
+              <div style="display:flex; justify-content:center;">
+                <div class="cycle-strip" role="tablist" aria-label="记账周期">
+                  <button type="button" data-cycle="month" class="cycle-pill">本月</button>
+                  <button type="button" data-cycle="payday" class="cycle-pill">发薪日起</button>
+                  <button type="button" data-cycle="billing" class="cycle-pill">账单日起</button>
+                </div>
+              </div>
+
+              <div id="homeCycleTitle" class="text-xs text-sub">本期已花</div>
+              <button id="openPlanHeroBtn" type="button" title="点此调整记账周期或花销上限">
+                <span id="homeDisposable" class="hero-num tabular-nums">¥0.00</span>
+              </button>
+
               <div class="row-wrap text-xs text-muted tabular-nums" style="justify-content:center; gap:8px;">
-                <button id="openPlanMiniBtn" type="button" style="color:var(--accent-sage); text-decoration:underline dotted; text-underline-offset:4px;">
-                  本月计划存 <span id="homeSavingsMini">¥0</span>
-                </button>
+                <span id="homeCycleRange">本月累计</span>
                 <span>·</span>
                 <span id="homePaydayCountdown">距发薪日 9 天</span>
+                <span>·</span>
+                <button id="openPlanMiniBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline dotted; text-underline-offset:4px;">
+                  <span id="homeCapMiniLabel">设花销上限</span>
+                </button>
               </div>
+
+              <div id="homeFixedToggleWrap" class="hidden" style="display:flex; justify-content:center; margin-top:2px;">
+                <button id="homeFixedToggleBtn" type="button" class="pill-btn btn-tactile text-2xs" style="background-color:var(--bg-card); color:var(--text-sub); min-height:28px; padding:4px 12px;"></button>
+              </div>
+
+              <div id="homeCapProgressWrap" class="hidden" style="max-width:300px; width:100%; margin:4px auto 0;">
+                <div class="bar-track">
+                  <div id="homeCapBar" class="bar-fill" style="background-color:var(--accent-sage); width:4%;"></div>
+                </div>
+                <div id="homeCapHint" class="text-2xs text-muted tabular-nums" style="margin-top:4px;"></div>
+              </div>
+
               <div id="homeCoverageHint" class="text-2xs text-muted"></div>
             </div>
           </div>
 
-          <!-- Module 1: Today's Safe Pace + Latest Entry -->
+          <!-- Module 1: Today's Spend + Latest Entry -->
           <div class="grid-2">
             <div class="card card-sm stack-sm" style="padding:16px;">
               <div class="row-between text-xs">
-                <span class="text-sub">今日安心额度</span>
-                <span id="todaySafeLabel" class="font-medium tabular-nums" style="color:var(--accent-sage);">¥0 / 天</span>
+                <span class="text-sub">今日已花</span>
+                <span id="todaySafeLabel" class="font-medium tabular-nums text-muted">0 笔</span>
               </div>
               <div class="row-between" style="align-items:baseline;">
                 <span id="todaySpentVal" class="num-md tabular-nums">¥0.00</span>
-                <span id="todayStatusHint" class="text-2xs text-muted">花完也能稳存目标</span>
+                <span id="todayStatusHint" class="text-2xs text-muted">今日节奏很稳</span>
               </div>
               <div class="bar-track">
                 <div id="todayPaceBar" class="bar-fill" style="background-color:var(--accent-sage); width:4%;"></div>
@@ -131,7 +159,10 @@
             </button>
           </div>
 
-          <!-- Module 2: Upcoming Due Reminder -->
+          <!-- Module 2: Gentle Single-Card 7-Day Reflection (Only shows 1 eligible item) -->
+          <div id="homeReflectionCard" class="hidden card card-sm reflection-home-card stack-sm" style="padding:15px 16px;"></div>
+
+          <!-- Module 3: Upcoming Due Reminder -->
           <div id="upcomingReminderCard" class="hidden card card-sm row-between" style="padding:15px 16px;">
             <div class="stack-sm" style="gap:3px; min-width:0;">
               <div class="row-center" style="gap:7px;">
@@ -144,7 +175,7 @@
           </div>
 
           <div class="text-2xs text-muted" style="text-align:center;">
-            支持记支出（如“2杯拿铁 39元”）或本人账户互转（如“微信转储蓄卡 500”）· 漏记几天随时导账单补齐
+            支持单笔记账或一句话连记（如“地铁6 午饭28 奶茶18”）· 漏记几天随时补录或导账单
           </div>
         </section>
 
@@ -202,21 +233,51 @@
 
         <!-- ==================== TAB 3: BILLS WORKBENCH ==================== -->
         <section id="tab-bills" class="hidden stack-lg">
+          <!-- Android APK Auto-Capture Control Card (hidden on pure web, shown inside APK) -->
+          <div id="androidAutoCaptureCard" class="hidden card stack-md" style="padding:20px; border-color:var(--accent-sage);">
+            <div class="row-between" style="flex-wrap:wrap;">
+              <div>
+                <div class="text-sm font-semibold">⚡ 无感自动抓账（安卓本机版）</div>
+                <div id="androidCaptureSub" class="text-2xs text-muted" style="margin-top:2px;">监听微信、支付宝（含停车免密）、招行、工行等通知与银行短信 · 零联网权限</div>
+              </div>
+              <span id="androidPermBadge" class="text-2xs font-semibold" style="padding:3px 10px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber);">未开启权限</span>
+            </div>
+            <div class="row-wrap" style="gap:8px;">
+              <button id="openAndroidPermBtn" type="button" class="btn-sage btn-tactile" style="padding:8px 14px; font-size:12px;">开启通知使用权</button>
+              <button id="openAndroidBatteryBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">防杀后台设置</button>
+              <button id="syncAndroidNowBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">立即拉取队列</button>
+              <button id="testAndroidCaptureBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-sub);">模拟测试抓账</button>
+            </div>
+            <details class="subtle-row text-xs">
+              <summary class="font-medium text-sub" style="cursor:pointer;">一加 / ColorOS 3 步稳定后台抓账指南</summary>
+              <div class="stack-sm text-sub" style="margin-top:8px; line-height:1.6;">
+                <div>1. 点上方「开启通知使用权」，找到 <strong>幽灵记</strong> 并打开开关（微信/支付宝/银行 App 需开启系统通知栏提醒）</div>
+                <div>2. 点「防杀后台设置」→ 电池设为 <strong>允许完全后台行为 / 不优化</strong>，自启动开启</div>
+                <div>3. 上滑进入最近任务列表，点幽灵记右上角 <strong>⋮ → 锁定</strong>，防止系统清理后台</div>
+              </div>
+            </details>
+            <div id="androidRecentLogWrap" class="hidden stack-sm">
+              <div class="text-2xs font-semibold text-sub">最近自动捕获（已自动去重与识别本人卡互转）：</div>
+              <div id="androidRecentLogList" class="stack-sm"></div>
+            </div>
+          </div>
+
           <div class="card stack-md" style="padding:20px;">
             <div class="row-between">
               <div>
-                <div class="text-sm font-semibold">智能账单解析箱</div>
-                <div class="text-2xs text-muted" style="margin-top:2px;">保留原单号幂等去重、自动识别退款与本人卡互转；确认入账时才保存规则</div>
+                <div class="text-sm font-semibold">账单补齐箱</div>
+                <div class="text-2xs text-muted" style="margin-top:2px;">月底丢 1 份主力账单即可补齐漏记；先给你看加了什么，重复与互转自动挡在下面</div>
               </div>
               <button id="mockDrillBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent; flex-shrink:0;">演练识别</button>
             </div>
 
             <details class="subtle-row text-xs">
-              <summary class="font-medium text-sub" style="cursor:pointer;">微信 / 支付宝 / 银行账单导出与导入指引</summary>
-              <div class="stack-sm text-sub" style="margin-top:10px; line-height:1.6;">
-                <div>• <strong>微信 / 支付宝</strong>：邮箱收到的加密 <strong>.zip</strong> 可直接选入，弹窗输入 6 位密码本机解密；也支持多工作表 <strong>.xlsx</strong> 与 <strong>.csv</strong></div>
-                <div>• <strong>银行流水 PDF</strong>：招行、工行、建行、中行等 App 导出的文字版 <strong>.pdf</strong>（含密码 PDF）直接选入，100% 本地解析</div>
-                <div>• <strong>安卓找不到文件？</strong>在系统文件选择器点左上角 <strong>≡</strong> 切到「内部存储 / Download」，或点击下方「全文件模式选择」</div>
+              <summary class="font-medium text-sub" style="cursor:pointer;">10 秒取账单小抄（微信 / 支付宝 / 招行 / 工行）</summary>
+              <div class="stack-sm text-sub" style="margin-top:10px; line-height:1.65;">
+                <div>• <strong>微信账单</strong>：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账（选加密 <strong>.zip</strong>，解压密码在微信「微信支付」通知里）</div>
+                <div>• <strong>支付宝账单</strong>：我的 → 账单 → 右上角 ⋯ → 开具交易流水证明 → 用于个人对账（密码在支付宝系统消息里）</div>
+                <div>• <strong>招行 / 工行流水</strong>：App 搜「交易流水」→ 导出文字版 <strong>.pdf</strong> 到邮箱/本地（加密 PDF 本机输密码直解）</div>
+                <div>• <strong>安卓选文件提示</strong>：系统文件管理左上角点 <strong>≡ → 下载 (Download)</strong> 即可找到刚下载的账单</div>
               </div>
             </details>
 
@@ -228,8 +289,8 @@
 
             <div class="row-between text-2xs text-muted" style="padding:0 2px; flex-wrap:wrap;">
               <span>如旧版 .xls 请先另存为 .xlsx 或 .csv</span>
-              <button id="anyFilePickerBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline dotted;">找不到文件？用全文件模式选择</button>
-              <input id="anyFileInput" type="file" multiple class="hidden" />
+              <button id="anyFilePickerBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline dotted;">找不到文件？用扩展文档模式选择</button>
+              <input id="anyFileInput" type="file" accept="application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain,text/tab-separated-values,application/json,.pdf,.zip,.xlsx,.xls,.csv,.txt,.tsv,.json,.7z,.rar" multiple class="hidden" />
             </div>
 
             <div id="lastBatchUndoBar" class="hidden subtle-row row-between text-xs" style="background-color:var(--accent-sage-soft); border-color:var(--accent-sage);">
@@ -239,44 +300,41 @@
 
             <div id="importStaging" class="hidden subtle-row stack-md" style="border-color:var(--border-strong);">
               <div id="stagingDrillNotice" class="hidden text-xs font-medium" style="padding:8px 12px; border-radius:12px; background-color:var(--accent-lavender-soft); color:var(--accent-lavender);">
-                当前为演练预览样本，仅供查看去重与待核对流程，不会写入你的真实账本。
+                当前为演练预览样本，仅供查看核对流程，不会写入你的真实账本。
               </div>
 
-              <div class="row-between" style="flex-wrap:wrap;">
-                <span id="stagingHeaderTitle" class="text-xs font-semibold">分析完成 · 先看差异再确认</span>
-                <div class="row-center">
-                  <button id="cancelStagingBtn" type="button" class="btn-ghost" style="padding:7px 12px;">取消</button>
-                  <button id="commitStagingBtn" type="button" class="btn-sage btn-tactile" style="padding:7px 14px; font-size:12px;">确认入账</button>
+              <!-- 1. TOP PRIORITY: What is actually being added (plain-language summary + visible list!) -->
+              <div class="staging-hero-card stack-sm">
+                <div class="row-between" style="flex-wrap:wrap;">
+                  <div>
+                    <div id="stagingHeaderTitle" class="text-sm font-semibold" style="color:var(--accent-sage);">本次将新增 0 笔 · ¥0.00</div>
+                    <div id="stagingCoverageText" class="text-2xs text-muted" style="margin-top:2px;">先核对下面这些新增支出准不准</div>
+                  </div>
+                  <div class="row-center">
+                    <button id="cancelStagingBtn" type="button" class="btn-ghost" style="padding:7px 12px;">取消</button>
+                    <button id="commitStagingBtn" type="button" class="btn-sage btn-tactile" style="padding:7px 14px; font-size:12px;">确认入账</button>
+                  </div>
                 </div>
+                <div id="stagingCategorySummary" class="row-wrap" style="gap:6px; margin-top:2px;"></div>
+                <div id="stagingFileSummaryList" class="hidden stack-sm" style="margin-top:4px;"></div>
               </div>
 
-              <div id="stagingFileSummaryList" class="hidden stack-sm"></div>
-
-              <div class="grid-3-fixed" style="text-align:center;">
-                <div class="card card-sm" style="padding:10px;">
-                  <div class="text-2xs" style="color:var(--accent-lavender);">匹配去重/非消费</div>
-                  <div id="statDedup" class="num-md tabular-nums" style="color:var(--accent-lavender); margin-top:2px;">0</div>
-                </div>
-                <div class="card card-sm" style="padding:10px;">
-                  <div class="text-2xs" style="color:var(--accent-amber);">留待核对</div>
-                  <div id="statUncertain" class="num-md tabular-nums" style="color:var(--accent-amber); margin-top:2px;">0</div>
-                </div>
-                <div class="card card-sm" style="padding:10px;">
-                  <div class="text-2xs" style="color:var(--accent-sage);">将新增支出</div>
-                  <div id="statFinal" class="num-md tabular-nums" style="color:var(--accent-sage); margin-top:2px;">0</div>
-                </div>
+              <!-- Visible list of new expenses immediately readable (no collapsed details hiding it!) -->
+              <div id="stagingNormalsWrap" class="stack-sm">
+                <div id="stagingNormalsSummary" class="text-xs font-semibold text-sub">即将入账的新增消费明细</div>
+                <div id="stagingNormalList" class="stack-sm"></div>
               </div>
 
+              <!-- 2. MIDDLE: Only items needing user click (hidden when 0) -->
               <div id="uncertainBox" class="hidden stack-sm">
-                <div class="text-xs font-semibold" style="color:var(--accent-amber);">⚠ 以下条目需你确认（确认入账后才会记住规则，未决项可留在箱中稍后处理）：</div>
+                <div class="text-xs font-semibold" style="color:var(--accent-amber);">⚠ 就这几件事需要你点一下（点完确认入账才会记住，未决项可留箱）：</div>
                 <div id="uncertainList" class="stack-sm"></div>
               </div>
 
-              <div id="stagingHighlightList" class="stack-sm"></div>
-
-              <details class="text-xs" id="stagingNormalsDetails">
-                <summary id="stagingNormalsSummary" class="text-muted" style="cursor:pointer; padding:4px 0;">展开查看全部拟新增的消费明细</summary>
-                <div id="stagingNormalList" class="stack-sm" style="margin-top:8px;"></div>
+              <!-- 3. BOTTOM (Collapsed): Filtered duplicates / refunds / transfers -->
+              <details class="text-xs subtle-row" id="stagingDedupDetails" style="background-color:var(--bg-card);">
+                <summary id="stagingDedupSummary" class="text-sub font-medium" style="cursor:pointer;">已帮你挡掉 0 笔重复 / 退款 / 内部互转（展开核查或恢复）</summary>
+                <div id="stagingHighlightList" class="stack-sm" style="margin-top:10px;"></div>
               </details>
             </div>
           </div>
@@ -286,7 +344,7 @@
               <div class="text-sm font-semibold">已记住的本地规则</div>
               <span id="memoryCountBadge" class="text-xs" style="padding:3px 10px; border-radius:999px; background-color:var(--accent-sage-soft); color:var(--accent-sage);">0 条记忆</span>
             </div>
-            <div class="text-xs text-muted">你确认入账的自有卡尾号、刚需商户白名单、轻提醒规则只保存在本机。</div>
+            <div class="text-xs text-muted">你确认过的自有卡尾号、刚需商户白名单只保存在本机。</div>
             <div id="memoryChips" class="row-wrap" style="margin-top:4px;"></div>
           </div>
         </section>
@@ -295,7 +353,7 @@
         <section id="tab-report" class="hidden stack-lg">
           <div style="display:flex; justify-content:center;">
             <div class="nav-strip" style="display:inline-flex; width:auto;">
-              <button id="repBtnMonth" type="button" class="nav-pill" style="padding:6px 16px;">月度复盘</button>
+              <button id="repBtnMonth" type="button" class="nav-pill" style="padding:6px 16px;">复盘与图谱</button>
               <button id="repBtnYear" type="button" class="nav-pill" style="padding:6px 16px;">年度故事</button>
             </div>
           </div>
@@ -304,9 +362,18 @@
             <div class="card stack-sm" style="padding:20px;">
               <div class="row-between">
                 <span class="text-xs font-semibold" style="color:var(--accent-lavender);">7 天后清醒回看</span>
-                <span class="text-2xs text-muted">满 7 天才出现 · 刚需自动跳过</span>
+                <span class="text-2xs text-muted">满 7 天轻问 · 刚需自动跳过</span>
               </div>
               <div id="reflectionBody"></div>
+            </div>
+
+            <!-- Worth vs Dust Pattern Atlas -->
+            <div id="reflectionAtlasCard" class="card stack-md" style="padding:20px;">
+              <div class="row-between">
+                <span class="text-xs font-semibold text-sub">真香 vs 踩雷图谱</span>
+                <span id="atlasSummaryBadge" class="text-2xs text-muted">累计回看洞察</span>
+              </div>
+              <div id="reflectionAtlasBody" class="stack-sm"></div>
             </div>
 
             <div class="card row-center" style="padding:20px; gap:16px;">
@@ -336,7 +403,7 @@
             </div>
 
             <div class="card stack-md" style="padding:20px;">
-              <div class="text-xs font-semibold text-sub">本月消费体感分布</div>
+              <div class="text-xs font-semibold text-sub">本月消费标签分布</div>
               <div id="monthEmotionBars" class="stack-md"></div>
             </div>
           </div>
@@ -362,28 +429,40 @@
         <!-- ==================== TAB 5: SETTINGS & BACKUP ==================== -->
         <section id="tab-settings" class="hidden stack-lg">
           <div class="row-between" style="padding:0 4px;">
-            <span class="font-semibold" style="font-size:15px;">个人、规则与数据备份</span>
+            <span class="font-semibold" style="font-size:15px;">个人、周期与数据备份</span>
             <button id="settingsBackHomeBtn" type="button" class="text-xs" style="color:var(--accent-lavender); padding:6px;">返回首页</button>
           </div>
 
+          <div id="settingsAndroidCard" class="hidden card stack-sm" style="padding:20px; border-color:var(--accent-sage);">
+            <div class="row-between">
+              <span class="text-sm font-semibold">⚡ 安卓本机无感抓账</span>
+              <span id="settingsAndroidStatus" class="text-2xs font-medium" style="color:var(--accent-sage);">已就绪</span>
+            </div>
+            <div class="text-xs text-muted">完全离线监听微信支付、支付宝（含停车免密）、招行、工行等动账通知，自动合并绑定信用卡重复提醒并识别招行↔工行本人互转。</div>
+            <div class="row-wrap" style="margin-top:4px;">
+              <button id="settingsAndroidPermBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">通知使用权设置</button>
+              <button id="settingsAndroidBatteryBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">防杀后台设置</button>
+            </div>
+          </div>
+
           <div class="card stack-sm" style="padding:20px;">
-            <div class="text-xs font-semibold text-sub">基础计划与提醒总阈值</div>
+            <div class="text-xs font-semibold text-sub">周期、花销上限与回看阈值</div>
             <div class="grid-2-fixed">
               <div class="subtle-row stack-sm" style="gap:4px;">
-                <label for="setBaselineInput" class="text-2xs text-muted">本月到账基线</label>
-                <input id="setBaselineInput" type="number" min="0" step="0.01" class="text-sm font-semibold tabular-nums" />
+                <label for="setSpendingCapInput" class="text-2xs" style="color:var(--accent-sage);">本期花销上限（0=不设）</label>
+                <input id="setSpendingCapInput" type="number" min="0" step="1" class="text-sm font-semibold tabular-nums" style="color:var(--accent-sage);" />
               </div>
               <div class="subtle-row stack-sm" style="gap:4px;">
-                <label for="setSavingsInput" class="text-2xs" style="color:var(--accent-sage);">每月存钱目标</label>
-                <input id="setSavingsInput" type="number" min="0" step="0.01" class="text-sm font-semibold tabular-nums" style="color:var(--accent-sage);" />
+                <label for="setGuardThresholdInput" class="text-2xs" style="color:var(--accent-amber);">7 天回看大额阈值</label>
+                <input id="setGuardThresholdInput" type="number" min="10" step="1" class="text-sm font-semibold tabular-nums" style="color:var(--accent-amber);" />
               </div>
               <div class="subtle-row stack-sm" style="gap:4px;">
                 <label for="setPaydayInput" class="text-2xs text-muted">每月发薪日(号)</label>
                 <input id="setPaydayInput" type="number" min="1" max="31" class="text-sm font-semibold tabular-nums" />
               </div>
               <div class="subtle-row stack-sm" style="gap:4px;">
-                <label for="setGuardThresholdInput" class="text-2xs" style="color:var(--accent-amber);">大额回看/轻提醒总阈值</label>
-                <input id="setGuardThresholdInput" type="number" min="10" step="1" class="text-sm font-semibold tabular-nums" style="color:var(--accent-amber);" />
+                <label for="setBillingDayInput" class="text-2xs text-muted">信用卡账单日(号)</label>
+                <input id="setBillingDayInput" type="number" min="1" max="31" class="text-sm font-semibold tabular-nums" />
               </div>
             </div>
           </div>
@@ -391,11 +470,11 @@
           <div class="card stack-sm" style="padding:20px;">
             <div>
               <div class="text-sm font-semibold">我的账户（仅存尾号后4位）</div>
-              <div class="text-2xs text-muted" style="margin-top:2px;">有历史流水的账户删除时将安全归档，不会破坏旧账关联</div>
+              <div class="text-2xs text-muted" style="margin-top:2px;">填好招行/工行/信用卡尾号后 4 位，自动抓账与导账单可精准识别互转与还款</div>
             </div>
             <div id="settingsAccountList" class="stack-sm"></div>
             <div class="grid-3" style="padding-top:10px; border-top:1px solid var(--border-hairline); gap:8px;">
-              <input id="addAccName" type="text" placeholder="名称（如：招行工资卡）" class="input-box" />
+              <input id="addAccName" type="text" placeholder="名称（如：招行储蓄卡）" class="input-box" />
               <div class="row-center" style="gap:6px;">
                 <input id="addAccLast4" type="text" maxlength="4" placeholder="尾号4位" class="input-box tabular-nums" style="width:88px; flex-shrink:0;" />
                 <select id="addAccType" class="input-box" style="flex:1; min-width:0;">
@@ -414,7 +493,7 @@
             </div>
             <div id="settingsFixedList" class="stack-sm"></div>
             <div class="row-wrap" style="padding-top:6px;">
-              <input id="addFixName" type="text" placeholder="名称（如：视频年费）" class="input-box" style="flex:1; min-width:120px;" />
+              <input id="addFixName" type="text" placeholder="名称（如：房租 / 视频年费）" class="input-box" style="flex:1; min-width:120px;" />
               <input id="addFixAmt" type="number" min="0.01" step="0.01" placeholder="金额" class="input-box tabular-nums" style="width:86px;" />
               <select id="addFixCycle" class="input-box" style="width:92px;">
                 <option value="monthly">按月</option>
@@ -426,7 +505,7 @@
 
           <div class="card stack-sm" style="padding:20px;">
             <div class="text-sm font-semibold">本地数据备份与迁移</div>
-            <div class="text-xs text-muted">账本与导入文件仅保存在本机浏览器。导出的 JSON 备份含明文账目，请妥善保管；也支持设密码导出加密备份。恢复前会自动保留快照供一键回滚。</div>
+            <div class="text-xs text-muted">账本与导入文件仅保存在本机。导出的 JSON 备份含明文账目，请妥善保管；也支持设密码导出加密备份，可在 PWA 网页版与安卓 APK 之间自由互导。</div>
             <div class="row-wrap" style="margin-top:4px;">
               <button id="exportBackupBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">导出 JSON 备份</button>
               <button id="exportEncryptedBackupBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">导出加密备份</button>
@@ -438,7 +517,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap; gap:12px;">
             <button id="replayOnboardingBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">重新调整首次引导</button>
-            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v8 · 检查更新</button>
+            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9 · 检查更新</button>
             <button id="clearAllBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">清空数据</button>
           </div>
         </section>
@@ -448,14 +527,13 @@
       <!-- ==================== FLOATING QUICK ENTRY BAR (HOME ONLY) ==================== -->
       <div id="floatingInputBar" class="float-bar-wrap">
         <div class="float-bar-inner">
-          <div id="gentleGuardBanner" class="hidden subtle-row text-xs row-center" style="background-color:var(--accent-amber-soft); border-color:var(--accent-amber); color:var(--accent-amber);">
-            <span>👻</span>
-            <span id="gentleGuardText"></span>
-          </div>
-
-          <div id="quickPreview" class="hidden card card-sm row-between text-xs" style="padding:8px 12px; border-color:var(--border-strong); flex-wrap:wrap;">
+          <div id="quickPreview" class="hidden card card-sm stack-sm text-xs" style="padding:9px 12px; border-color:var(--border-strong);">
             <div id="quickPreviewTags" class="row-wrap" style="gap:6px;"></div>
-            <button id="draftFeelingBtn" type="button" class="text-2xs text-sub" style="text-decoration:underline dotted; padding:4px;">换体感</button>
+            <div id="feelingStrip" class="feeling-strip" role="group" aria-label="快捷标签（可选，再点取消）">
+              <button type="button" data-feeling="essential" class="feeling-pill">刚需</button>
+              <button type="button" data-feeling="happy" class="feeling-pill">挺值</button>
+              <button type="button" data-feeling="try" class="feeling-pill">试试看</button>
+            </div>
           </div>
 
           <div class="input-capsule">
@@ -466,7 +544,7 @@
                 <line x1="12" y1="19" x2="12" y2="22"/>
               </svg>
             </button>
-            <input id="quickInput" type="text" placeholder="说说刚花了什么，如：2杯拿铁 39元" class="quick-input" />
+            <input id="quickInput" type="text" placeholder="记一笔或连记，如：地铁6 午饭28 奶茶18" class="quick-input" />
             <button id="quickSubmitBtn" type="button" class="submit-pill btn-tactile">记下</button>
           </div>
         </div>

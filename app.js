@@ -1,4 +1,4 @@
-// GhostLedger PWA v8 — Local-First Personal Expense & Multi-Channel Bill App
+// GhostLedger PWA v9 — Local-First Personal Expense, Multi-Channel Bill & Android Auto-Capture App
 // Hardened: Integer-cent math, atomic persistence + IDB mirror, strict backup validation,
 // isolated demo sandbox, 100% XSS-free DOM construction, idempotent deduplication, and refund netting.
 
@@ -6,7 +6,7 @@ const STORAGE_KEY = 'ghost_ledger_pwa_v1_state';
 const PRE_RESTORE_SNAPSHOT_KEY = 'ghost_ledger_pwa_pre_restore_v1';
 const CORRUPT_RESCUE_KEY = 'ghost_ledger_pwa_corrupt_rescue_v1';
 const VOICE_NOTICE_ACK_KEY = 'ghost_ledger_pwa_voice_ack_v1';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const TAB_INSTANCE_ID = 'tab_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
 
 const MAX_IMPORT_FILE_BYTES = 50 * 1024 * 1024;
@@ -14,11 +14,19 @@ const MAX_UNZIP_TOTAL_BYTES = 120 * 1024 * 1024;
 const MAX_PDF_PAGES = 200;
 
 const FEELINGS = [
-  { id: 'neutral',   label: '客观记录',   color: 'var(--text-sub)',        bg: 'var(--bg-subtle)' },
-  { id: 'essential', label: '日常刚需',   color: 'var(--accent-lavender)', bg: 'var(--accent-lavender-soft)' },
-  { id: 'happy',     label: '买到快乐',   color: 'var(--accent-sage)',     bg: 'var(--accent-sage-soft)' },
-  { id: 'treat',     label: '哄自己开心', color: 'var(--accent-amber)',    bg: 'var(--accent-amber-soft)' }
+  { id: 'neutral',   label: '普通记录', color: 'var(--text-sub)',        bg: 'var(--bg-subtle)' },
+  { id: 'essential', label: '刚需',     color: 'var(--accent-lavender)', bg: 'var(--accent-lavender-soft)' },
+  { id: 'happy',     label: '挺值',     color: 'var(--accent-sage)',     bg: 'var(--accent-sage-soft)' },
+  { id: 'try',       label: '试试看',   color: 'var(--accent-amber)',    bg: 'var(--accent-amber-soft)' }
 ];
+
+function normalizeFeeling(f) {
+  if (f === 'treat') return 'try';
+  if (f === 'essential' || f === 'happy' || f === 'try' || f === 'neutral') return f;
+  return 'neutral';
+}
+
+const DUST_REASONS = ['实物不符', '闲置没用', '买贵了', '临时冲动'];
 
 const ALL_CATEGORIES = [
   '餐饮美食', '咖啡茶饮', '超市便利', '汽车出行', '网购服饰',
@@ -40,25 +48,34 @@ function normalizeCategory(cat) {
   return ALL_CATEGORIES.includes(cat) ? cat : '其他';
 }
 
-const GHOST_THEMES = [
-  { id: 'auto',      label: '自动（随系统日期）' },
-  { id: 'christmas', label: '🎄 圣诞飘雪帽' },
-  { id: 'newyear',   label: '🏮 新年摇灯笼' },
-  { id: 'halloween', label: '🎃 万圣暖南瓜' },
-  { id: 'payday',    label: '👑 发薪日皇冠' },
-  { id: 'latenight', label: '🌙 深夜 zZz' },
-  { id: 'hat_smile', label: '✨ 开心小尖帽' },
-  { id: 'coffee',    label: '☕ 冰美式打工' }
+const GHOST_DAILY_THEMES = [
+  { id: 'auto',       label: '自动（随作息与节日）', short: '自动' },
+  { id: 'coffee',     label: '☕ 冰美式打工',        short: '冰美式打工' },
+  { id: 'headphones', label: '🎧 摸鱼戴耳机',        short: '摸鱼戴耳机' },
+  { id: 'sleepy',     label: '🥱 早八困困',          short: '早八困困' },
+  { id: 'hat_smile',  label: '✨ 元气小尖帽',        short: '元气小尖帽' },
+  { id: 'latenight',  label: '🌙 深夜小毯子',        short: '深夜小毯子' }
 ];
 
+const GHOST_FESTIVAL_THEMES = [
+  { id: 'christmas', label: '🎄 圣诞飘雪帽', windowText: '12月15日–26日自动出场' },
+  { id: 'newyear',   label: '🏮 新年摇灯笼', windowText: '元旦与春节期自动出场' },
+  { id: 'halloween', label: '🎃 万圣暖南瓜', windowText: '10月25日–11月2日自动出场' },
+  { id: 'payday',    label: '👑 发薪日皇冠', windowText: '每月发薪日当天自动出场' }
+];
+
+const GHOST_THEMES = [...GHOST_DAILY_THEMES, ...GHOST_FESTIVAL_THEMES];
+
 const POKE_LINES = {
-  christmas: ['下雪啦，留点圣诞礼物预算 🎄', '帽子上的绒球暖呼呼的', '年末辛苦啦 ✨'],
-  newyear:   ['灯笼一晃，财运就来 🏮', '新年也一起稳稳存钱', '红围巾超显白'],
-  halloween: ['不给糖就…帮你省钱 🎃', '幽灵本命节快乐', '今晚别熬夜剁手'],
-  payday:    ['发薪日快乐！今天你是大王 👑', '存钱罐已经先帮你锁好啦', '辛苦一个月啦 ✨'],
-  latenight: ['太晚啦，别刷购物软件了 🌙', '早点睡，明天还要早八', 'zZz… 熬夜容易手滑哦'],
-  hat_smile: ['今天花得很值呀 ✨', '快乐无价，状态很好', '继续保持节奏'],
-  coffee:    ['今天也辛苦啦 ☕', '这杯算续命', '稳稳当当的一天']
+  christmas:  ['下雪啦，留点圣诞礼物预算 🎄', '绒球帽暖呼呼的，年末辛苦啦', '今天也要开心花钱呀 ✨'],
+  newyear:    ['灯笼一晃，财运就来 🏮', '红围巾配小幽灵超显白', '新的一年，花得明白也花得痛快'],
+  halloween:  ['不给糖就…帮你查重去漏 🎃', '幽灵本命节快乐！', '今晚别熬夜冲动下单哦'],
+  payday:     ['发薪日快乐！今天你是大王 👑', '辛苦一整个月啦，奖励自己一点小开心 ✨', '新一期周期重新开始计啦'],
+  latenight:  ['太晚啦，盖好小毯子早点睡 🌙', '深夜容易手滑，明天清醒再看购物车', 'zZz… 明天还要早起呢'],
+  hat_smile:  ['今天状态超好 ✨', '花在喜欢的事情上才最值', '稳稳当当的一天'],
+  headphones: ['戴上耳机，世界静音 🎧', '摸鱼五分钟，记账三秒钟', '下班路上注意安全呀'],
+  sleepy:     ['早八好困…但账单我替你盯着 🥱', '漏记两天也没关系，慢慢来', '先去喝口热茶醒醒神吧'],
+  coffee:     ['今天也辛苦啦 ☕', '这杯冰美式算正当续命', '累累的，但把账算清']
 };
 
 // ==================== SAFE DOM & SVG HELPERS (ZERO innerHTML) ====================
@@ -308,13 +325,18 @@ function createFreshState() {
     rev: 0,
     writerTab: TAB_INSTANCE_ID,
     onboarded: false,
-    budgetConfigured: true,
+    budgetConfigured: false,
     theme: 'light',
     ghostOverride: 'auto',
-    baselineIncome: 12000,
-    baselineIncomeCents: 1200000,
-    savingsGoal: 2000,
-    savingsGoalCents: 200000,
+    cycleMode: 'month',
+    billingDay: 1,
+    spendingCap: 0,
+    spendingCapCents: 0,
+    includeFixedInHero: false,
+    baselineIncome: 0,
+    baselineIncomeCents: 0,
+    savingsGoal: 0,
+    savingsGoalCents: 0,
     payday: 15,
     guardThreshold: 150,
     guardThresholdCents: 15000,
@@ -328,9 +350,10 @@ function createFreshState() {
     fixedBills: [],
     learnedRules: {
       selfCardLast4s: [],
-      essentialMerchants: ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码'],
+      essentialMerchants: ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码', '停车', '泊车'],
       guardCategories: []
     },
+    recentAutoCaptures: [],
     transactions: []
   };
 }
@@ -339,13 +362,19 @@ function createSampleState() {
   const s = createFreshState();
   s.onboarded = true;
   s.budgetConfigured = true;
+  s.cycleMode = 'billing';
+  s.billingDay = 5;
+  s.spendingCap = 5000;
+  s.spendingCapCents = 500000;
+  s.includeFixedInHero = false;
   s.baselineIncome = 15000; s.baselineIncomeCents = 1500000;
   s.savingsGoal = 3000; s.savingsGoalCents = 300000;
   s.payday = 25;
   s.accounts = [
     { id: 'acc_wx',     name: '微信支付', last4: '', type: 'liquid', enabled: true, archived: false, initialBalance: 1680, initialBalanceCents: 168000, reconciledBalanceCents: null, reconciledAt: null, verifiedAt: null },
-    { id: 'acc_debit',  name: '储蓄卡',   last4: '', type: 'liquid', enabled: true, archived: false, initialBalance: 28600, initialBalanceCents: 2860000, reconciledBalanceCents: null, reconciledAt: null, verifiedAt: null },
-    { id: 'acc_credit', name: '信用卡',   last4: '', type: 'credit', enabled: true, archived: false, bindNote: '微信默认绑卡', dueDay: 22, initialDebt: 920, initialDebtCents: 92000, reconciledDebtCents: null, reconciledAt: null, verifiedAt: null }
+    { id: 'acc_alipay', name: '支付宝',   last4: '', type: 'liquid', enabled: true, archived: false, initialBalance: 520, initialBalanceCents: 52000, reconciledBalanceCents: null, reconciledAt: null, verifiedAt: null },
+    { id: 'acc_debit',  name: '招行储蓄卡', last4: '6618', type: 'liquid', enabled: true, archived: false, initialBalance: 28600, initialBalanceCents: 2860000, reconciledBalanceCents: null, reconciledAt: null, verifiedAt: null },
+    { id: 'acc_credit', name: '信用卡',   last4: '8821', type: 'credit', enabled: true, archived: false, bindNote: '微信默认绑卡', dueDay: 22, initialDebt: 920, initialDebtCents: 92000, reconciledBalanceCents: null, reconciledDebtCents: null, reconciledAt: null, verifiedAt: null }
   ];
   s.defaultAccountId = 'acc_credit';
   s.fixedBills = [
@@ -355,8 +384,10 @@ function createSampleState() {
   const today = getTodayISO();
   s.transactions = [
     { id: 't1', kind: 'expense', source: 'manual', date: `${today} 08:42`, merchant: '瑞幸生椰拿铁', amount: 18, amountCents: 1800, category: '咖啡茶饮', accountId: 'acc_credit', feeling: 'essential', reflection: null },
-    { id: 't2', kind: 'expense', source: 'manual', date: `${shiftDaysISO(-8)} 21:05`, merchant: '复古卫衣', amount: 268, amountCents: 26800, category: '网购服饰', accountId: 'acc_credit', feeling: 'neutral', reflection: null },
-    { id: 't3', kind: 'expense', source: 'manual', date: `${shiftDaysISO(-9)} 19:30`, merchant: '和老友吃潮汕火锅 AA', amount: 156, amountCents: 15600, category: '餐饮美食', accountId: 'acc_credit', feeling: 'happy', reflection: 'worth' }
+    { id: 't_park', kind: 'expense', source: 'auto', date: `${shiftDaysISO(-1)} 18:35`, merchant: '写字楼地下停车场自动扣款', amount: 15, amountCents: 1500, category: '汽车出行', accountId: 'acc_alipay', feeling: 'essential', reflection: null },
+    { id: 't2', kind: 'expense', source: 'manual', date: `${shiftDaysISO(-8)} 21:05`, merchant: '复古卫衣', amount: 268, amountCents: 26800, category: '网购服饰', accountId: 'acc_credit', feeling: 'try', reflection: null },
+    { id: 't3', kind: 'expense', source: 'manual', date: `${shiftDaysISO(-10)} 19:30`, merchant: '和老友吃潮汕火锅 AA', amount: 156, amountCents: 15600, category: '餐饮美食', accountId: 'acc_credit', feeling: 'happy', reflection: 'worth' },
+    { id: 't4', kind: 'expense', source: 'manual', date: `${shiftDaysISO(-14)} 22:18`, merchant: '网红针织开衫', amount: 229, amountCents: 22900, category: '网购服饰', accountId: 'acc_credit', feeling: 'try', reflection: 'dust', dustReason: '实物不符' }
   ];
   return s;
 }
@@ -365,16 +396,25 @@ function normalizeStateInPlace(s) {
   if (!s || typeof s !== 'object') return createFreshState();
   s.schemaVersion = SCHEMA_VERSION;
   s.rev = Number.isSafeInteger(s.rev) ? s.rev : 0;
-  if (s.budgetConfigured === undefined) s.budgetConfigured = true;
+  if (s.budgetConfigured === undefined) s.budgetConfigured = false;
+  if (!['month', 'payday', 'billing'].includes(s.cycleMode)) s.cycleMode = 'month';
+  s.billingDay = Math.min(31, Math.max(1, parseInt(s.billingDay, 10) || 1));
+  s.includeFixedInHero = Boolean(s.includeFixedInHero);
+
+  s.spendingCapCents = typeof s.spendingCapCents === 'number' && s.spendingCap === centsToYuan(s.spendingCapCents)
+    ? s.spendingCapCents
+    : toCents(s.spendingCap ?? 0, 0);
+  if (s.spendingCapCents < 0) s.spendingCapCents = 0;
+  s.spendingCap = centsToYuan(s.spendingCapCents);
 
   s.baselineIncomeCents = typeof s.baselineIncomeCents === 'number' && s.baselineIncome === centsToYuan(s.baselineIncomeCents)
     ? s.baselineIncomeCents
-    : toCents(s.baselineIncome ?? 12000, 1200000);
+    : toCents(s.baselineIncome ?? 0, 0);
   s.baselineIncome = centsToYuan(s.baselineIncomeCents);
 
   s.savingsGoalCents = typeof s.savingsGoalCents === 'number' && s.savingsGoal === centsToYuan(s.savingsGoalCents)
     ? s.savingsGoalCents
-    : toCents(s.savingsGoal ?? 2000, 200000);
+    : toCents(s.savingsGoal ?? 0, 0);
   s.savingsGoal = centsToYuan(s.savingsGoalCents);
 
   s.guardThresholdCents = typeof s.guardThresholdCents === 'number' && s.guardThreshold === centsToYuan(s.guardThresholdCents)
@@ -383,6 +423,12 @@ function normalizeStateInPlace(s) {
   s.guardThreshold = centsToYuan(s.guardThresholdCents);
 
   s.payday = Math.min(31, Math.max(1, parseInt(s.payday, 10) || 15));
+
+  // Keep daily wardrobe pure: if ghostOverride was a legacy festival skin when not in its window, revert to 'auto'
+  const validDailyIds = new Set(GHOST_DAILY_THEMES.map(g => g.id));
+  if (s.ghostOverride && !validDailyIds.has(s.ghostOverride)) {
+    s.ghostOverride = 'auto';
+  }
 
   if (!Array.isArray(s.accounts) || s.accounts.length === 0) {
     s.accounts = createFreshState().accounts;
@@ -430,11 +476,14 @@ function normalizeStateInPlace(s) {
     s.learnedRules = createFreshState().learnedRules;
   }
   if (!Array.isArray(s.learnedRules.selfCardLast4s)) s.learnedRules.selfCardLast4s = [];
-  if (!Array.isArray(s.learnedRules.essentialMerchants)) s.learnedRules.essentialMerchants = ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码'];
+  if (!Array.isArray(s.learnedRules.essentialMerchants)) s.learnedRules.essentialMerchants = ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码', '停车', '泊车'];
   if (!Array.isArray(s.learnedRules.guardCategories)) s.learnedRules.guardCategories = [];
   s.learnedRules.guardCategories.forEach(g => {
     if (g && g.category) g.category = normalizeCategory(g.category);
   });
+
+  if (!Array.isArray(s.recentAutoCaptures)) s.recentAutoCaptures = [];
+  if (s.recentAutoCaptures.length > 30) s.recentAutoCaptures = s.recentAutoCaptures.slice(0, 30);
 
   if (!Array.isArray(s.transactions)) s.transactions = [];
   s.transactions.forEach(t => {
@@ -442,7 +491,10 @@ function normalizeStateInPlace(s) {
       ? t.amountCents
       : toCents(t.amount ?? 0, 0);
     t.amount = centsToYuan(t.amountCents);
-    if (t.kind === 'expense') t.category = normalizeCategory(t.category);
+    if (t.kind === 'expense') {
+      t.category = normalizeCategory(t.category);
+      t.feeling = normalizeFeeling(t.feeling);
+    }
   });
 
   if (!s.accounts.some(a => a.enabled && !a.archived)) {
@@ -655,7 +707,6 @@ let stagingShowAllHighlights = false;
 let stagingShowAllNormals = false;
 let isRecording = false;
 let recognition = null;
-let pendingGuardPrompt = null;
 let skippedReflectionIds = new Set();
 let activeModalCancelHandler = null;
 
@@ -679,6 +730,7 @@ function startWithDemoData() {
   isOnboardingReplay = false;
   state = createSampleState();
   stagingResult = null;
+  pendingDustReasonTxId = null;
   updateDemoBanner();
   renderAll();
   showToast('已进入隔离示例模式（真账完好保留）', '退出示例', () => exitDemoMode());
@@ -690,6 +742,7 @@ function exitDemoMode() {
   state = realLedgerBackup ? normalizeStateInPlace(realLedgerBackup) : loadState();
   realLedgerBackup = null;
   stagingResult = null;
+  pendingDustReasonTxId = null;
   updateDemoBanner();
   renderAll();
   showToast('已退出示例，回到你的真实账本 ✓');
@@ -718,7 +771,7 @@ function clearTransactionsOnly() {
   });
   if (!ok) return;
   try { localStorage.setItem(PRE_RESTORE_SNAPSHOT_KEY, prevRaw); } catch (e) {}
-  pendingGuardPrompt = null;
+  pendingDustReasonTxId = null;
   stagingResult = null;
   lastImportSnapshot = null;
   skippedReflectionIds.clear();
@@ -752,7 +805,7 @@ function clearAllToFresh() {
       if (!saveState(fresh)) return;
       state = fresh;
       obStep = 1; obTempFixed = []; obDraft = null; isOnboardingReplay = false;
-      pendingGuardPrompt = null; stagingResult = null; lastImportSnapshot = null;
+      pendingDustReasonTxId = null; stagingResult = null; lastImportSnapshot = null;
       skippedReflectionIds.clear();
       closeModal();
       renderAll();
@@ -769,7 +822,7 @@ function clearAllToFresh() {
       el('div', { className: 'font-semibold', style: 'color:var(--text-main);' }, `仅清空账单流水与余额核对（推荐）`),
       el('div', { className: 'text-sub', style: 'line-height:1.55;' },
         `清空当前 ${txCount} 笔消费/转账记录并重置余额核对状态，方便重新导账单或重校；`,
-        el('strong', null, `保留你的 ${accCount} 个账户、工资/存钱计划、固定刚需和本地规则`),
+        el('strong', null, `保留你的 ${accCount} 个账户、周期/花销上限、固定刚需和本地规则`),
         '，且可一键撤销。'
       ),
       el('button', {
@@ -789,14 +842,16 @@ function clearAllToFresh() {
 
 function createObDraftFromState(src) {
   const rentItem = src.fixedBills.find(b => b.id === 'f_rent' || /房租|房贷/.test(b.name || ''));
-  const extras = src.fixedBills.filter(b => b !== rentItem).map(b => structuredClone(b));
   return {
     accounts: structuredClone(src.accounts),
     defaultAccountId: src.defaultAccountId,
+    cycleMode: src.cycleMode || 'month',
+    billingDay: src.billingDay || 1,
+    spendingCap: src.spendingCap > 0 ? String(src.spendingCap) : '',
     baselineIncome: src.baselineIncome,
     savingsGoal: src.savingsGoal,
     payday: src.payday,
-    budgetConfigured: src.onboarded ? src.budgetConfigured !== false : false,
+    budgetConfigured: src.onboarded ? src.spendingCapCents > 0 : false,
     rentAmt: rentItem ? String(rentItem.amount || 0) : '0',
     utilAmt: rentItem ? String(rentItem.utilityReserve || 0) : '0',
     rentDay: rentItem && rentItem.dueDay ? String(rentItem.dueDay) : '',
@@ -843,144 +898,208 @@ function getAccLabel(acc) {
 }
 
 // ==================== GHOST SVG (PURE DOM createElementNS — ZERO innerHTML) ====================
-function resolveActiveGhostSkin() {
-  if (state.ghostOverride && state.ghostOverride !== 'auto') {
-    const f = GHOST_THEMES.find(x => x.id === state.ghostOverride);
-    return { skin: state.ghostOverride, badge: f ? f.label : '日常装扮' };
-  }
-  const now = new Date();
-  const month = now.getMonth() + 1, day = now.getDate(), hour = now.getHours();
+function getActiveFestivalSkin(now = new Date()) {
+  const month = now.getMonth() + 1, day = now.getDate();
   const clampedPayday = Math.min(Number(state.payday || 15), daysInMonth(now.getFullYear(), month));
-  if (day === clampedPayday) return { skin: 'payday', badge: '👑 发薪日限定' };
-  if (month === 12 && day >= 15 && day <= 26) return { skin: 'christmas', badge: '🎄 圣诞季限定' };
-  if ((month === 1 && day <= 5) || (month === 1 && day >= 25) || (month === 2 && day <= 15)) return { skin: 'newyear', badge: '🏮 新年限定' };
-  if ((month === 10 && day >= 25) || (month === 11 && day <= 2)) return { skin: 'halloween', badge: '🎃 万圣节限定' };
-  if (hour >= 23 || hour < 5) return { skin: 'latenight', badge: '🌙 深夜熬夜模式' };
-  return { skin: 'hat_smile', badge: '✨ 开心小尖帽' };
+  if (day === clampedPayday) return { skin: 'payday', badge: '👑 发薪日限定', isFestival: true };
+  if (month === 12 && day >= 15 && day <= 26) return { skin: 'christmas', badge: '🎄 圣诞季限定', isFestival: true };
+  if ((month === 1 && day <= 5) || (month === 1 && day >= 25) || (month === 2 && day <= 15)) return { skin: 'newyear', badge: '🏮 新年限定', isFestival: true };
+  if ((month === 10 && day >= 25) || (month === 11 && day <= 2)) return { skin: 'halloween', badge: '🎃 万圣节限定', isFestival: true };
+  return null;
 }
 
-function createGhostSVGElement(skin = 'christmas', size = 132) {
+function resolveActiveGhostSkin() {
+  const festival = getActiveFestivalSkin();
+  if (state.ghostOverride && state.ghostOverride !== 'auto') {
+    const f = GHOST_DAILY_THEMES.find(x => x.id === state.ghostOverride);
+    if (f) return { skin: f.id, badge: f.label, isFestival: false };
+  }
+  if (festival) return festival;
+  const hour = new Date().getHours();
+  if (hour >= 23 || hour < 6) return { skin: 'latenight', badge: '🌙 深夜小毯子', isFestival: false };
+  if (hour >= 6 && hour < 10) return { skin: 'sleepy', badge: '🥱 早八困困', isFestival: false };
+  if (hour >= 10 && hour < 15) return { skin: 'coffee', badge: '☕ 冰美式打工', isFestival: false };
+  if (hour >= 15 && hour < 19) return { skin: 'headphones', badge: '🎧 摸鱼戴耳机', isFestival: false };
+  return { skin: 'hat_smile', badge: '✨ 元气小尖帽', isFestival: false };
+}
+
+function createGhostSVGElement(skin = 'coffee', size = 132) {
   const bgParticles = [];
-  const accessory = [];
+  const backAcc = [];
+  const frontAcc = [];
   let eyes = null;
   let mouth = null;
+  let leftPaw = svgEl('path', { d: 'M18.5 46.5C15.8 48.2 16 51.6 19.2 52.2', fill: 'var(--ghost-body)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  let rightPaw = svgEl('path', { d: 'M61.5 46.5C64.2 48.2 64 51.6 60.8 52.2', fill: 'var(--ghost-body)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
 
+  // Soft expressive eyes & accessories per skin
   if (skin === 'christmas') {
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('path', { d: 'M27 40Q31 35.5 35 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round', fill: 'none' }),
-      svgEl('path', { d: 'M45 40Q49 35.5 53 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round', fill: 'none' })
+      svgEl('path', { d: 'M27.5 41Q31.5 36.2 35.5 41', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('path', { d: 'M44.5 41Q48.5 36.2 52.5 41', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' })
     );
-    mouth = svgEl('path', { d: 'M36.5 47.5Q40 51.2 43.5 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
-    accessory.push(svgEl('g', { class: 'pom-wiggle' },
-      svgEl('path', { d: 'M24 23C29 9 44 6 55 15L59 22L24 23Z', fill: '#C45C5C', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linejoin': 'round' }),
-      svgEl('rect', { x: '22', y: '20', width: '35', height: '6.2', rx: '3.1', fill: '#FFFFFF', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8' }),
-      svgEl('circle', { cx: '59.5', cy: '22', r: '3.8', fill: '#FFFFFF', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' })
+    mouth = svgEl('path', { d: 'M36.8 47.5Q40 51.3 43.2 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
+    frontAcc.push(svgEl('g', { class: 'pom-wiggle' },
+      svgEl('path', { d: 'M23.5 23.5C28 9.5 44 6.5 55.5 14.5L59 22L23.5 23.5Z', fill: '#C85E5E', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
+      svgEl('rect', { x: '21.5', y: '20.5', width: '36', height: '6.4', rx: '3.2', fill: '#FFFFFF', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' }),
+      svgEl('circle', { cx: '60', cy: '22', r: '4', fill: '#FFFFFF', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' })
     ));
     bgParticles.push(
-      svgEl('circle', { class: 'snow-1', cx: '14', cy: '18', r: '2', fill: 'var(--accent-lavender)', opacity: '0.7' }),
-      svgEl('circle', { class: 'snow-2', cx: '68', cy: '14', r: '1.8', fill: 'var(--accent-sage)', opacity: '0.75' }),
-      svgEl('circle', { class: 'snow-3', cx: '20', cy: '36', r: '1.5', fill: 'var(--accent-lavender)', opacity: '0.6' })
+      svgEl('circle', { class: 'snow-1', cx: '13', cy: '18', r: '2.1', fill: 'var(--accent-lavender)', opacity: '0.72' }),
+      svgEl('circle', { class: 'snow-2', cx: '68', cy: '14', r: '1.9', fill: 'var(--accent-sage)', opacity: '0.78' }),
+      svgEl('circle', { class: 'snow-3', cx: '19', cy: '36', r: '1.5', fill: 'var(--accent-lavender)', opacity: '0.58' })
     );
   } else if (skin === 'newyear') {
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('path', { d: 'M27 40Q31 35.5 35 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round', fill: 'none' }),
-      svgEl('path', { d: 'M45 40Q49 35.5 53 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round', fill: 'none' })
+      svgEl('path', { d: 'M27.5 41Q31.5 36.2 35.5 41', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('path', { d: 'M44.5 41Q48.5 36.2 52.5 41', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' })
     );
-    mouth = svgEl('path', { d: 'M36.5 47.5Q40 51.2 43.5 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
-    accessory.push(
-      svgEl('path', { d: 'M19.5 51Q40 56 60.5 51V56.5Q40 61.5 19.5 56.5Z', fill: '#C85A53', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6' }),
-      svgEl('path', { d: 'M48 54L52 65L46 65L43 55Z', fill: '#C85A53', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5' }),
+    mouth = svgEl('path', { d: 'M36.8 47.5Q40 51.3 43.2 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
+    frontAcc.push(
+      svgEl('path', { d: 'M18.5 51.5Q40 56.5 61.5 51.5V56.8Q40 61.5 18.5 56.8Z', fill: '#CA5B54', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6' }),
+      svgEl('path', { d: 'M47.5 54.5L51.5 65.5L45.5 65.5L42.5 55.5Z', fill: '#CA5B54', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5', 'stroke-linejoin': 'round' }),
       svgEl('g', { class: 'lantern-sway' },
-        svgEl('line', { x1: '66', y1: '22', x2: '66', y2: '27', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5' }),
-        svgEl('ellipse', { cx: '66', cy: '34', rx: '5.8', ry: '6.8', fill: '#C85A53', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5' }),
-        svgEl('line', { x1: '66', y1: '41', x2: '66', y2: '46', stroke: '#D4A962', 'stroke-width': '1.8', 'stroke-linecap': 'round' })
+        svgEl('line', { x1: '67', y1: '21', x2: '67', y2: '26.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5' }),
+        svgEl('ellipse', { cx: '67', cy: '33.5', rx: '5.8', ry: '6.8', fill: '#CA5B54', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.5' }),
+        svgEl('line', { x1: '67', y1: '40.5', x2: '67', y2: '46', stroke: '#E0B462', 'stroke-width': '2', 'stroke-linecap': 'round' })
       )
     );
-    bgParticles.push(svgEl('path', { class: 'glow-pulse', d: 'M15 24L16.2 27L19 28L16.2 29L15 32L13.8 29L11 28L13.8 27Z', fill: '#D4A962' }));
+    bgParticles.push(svgEl('path', { class: 'glow-pulse', d: 'M14 23L15.3 26.2L18.5 27.5L15.3 28.8L14 32L12.7 28.8L9.5 27.5L12.7 26.2Z', fill: '#E0B462' }));
   } else if (skin === 'halloween') {
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('circle', { cx: '31', cy: '39.5', r: '2.2', fill: 'var(--ghost-stroke)' }),
-      svgEl('circle', { cx: '49', cy: '39.5', r: '2.2', fill: 'var(--ghost-stroke)' })
+      svgEl('circle', { cx: '31.5', cy: '40.5', r: '2.5', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '30.7', cy: '39.6', r: '0.8', fill: '#FFFFFF' }),
+      svgEl('circle', { cx: '48.5', cy: '40.5', r: '2.5', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '47.7', cy: '39.6', r: '0.8', fill: '#FFFFFF' })
     );
-    mouth = svgEl('path', { d: 'M37 47.5Q40 50.5 43 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
-    accessory.push(
-      svgEl('path', { d: 'M28 19L40 4L50 19Z', fill: '#524670', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
-      svgEl('ellipse', { cx: '39', cy: '19.5', rx: '15', ry: '3', fill: '#524670', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8' }),
-      svgEl('g', { transform: 'translate(55, 45)' },
-        svgEl('circle', { class: 'glow-pulse', cx: '9', cy: '11', r: '10', fill: '#E39D5B', opacity: '0.28' }),
-        svgEl('ellipse', { cx: '9', cy: '11', rx: '7', ry: '6', fill: '#D9824B', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6' }),
-        svgEl('path', { d: 'M9 5L10 2', stroke: 'var(--accent-sage)', 'stroke-width': '1.8', 'stroke-linecap': 'round' })
+    mouth = svgEl('path', { d: 'M37 47.8Q40 50.6 43 47.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' });
+    frontAcc.push(
+      svgEl('path', { d: 'M27 20L39.5 4.5L51 20Z', fill: '#574B78', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
+      svgEl('ellipse', { cx: '39.5', cy: '20.5', rx: '15.5', ry: '3.2', fill: '#574B78', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8' }),
+      svgEl('g', { transform: 'translate(55, 46)' },
+        svgEl('circle', { class: 'glow-pulse', cx: '9', cy: '10.5', r: '10', fill: '#E39D5B', opacity: '0.28' }),
+        svgEl('ellipse', { cx: '9', cy: '10.5', rx: '7.2', ry: '6', fill: '#DE854E', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6' }),
+        svgEl('path', { d: 'M9 4.5L10.2 1.8', stroke: 'var(--accent-sage)', 'stroke-width': '1.8', 'stroke-linecap': 'round' })
       )
     );
   } else if (skin === 'payday') {
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('path', { d: 'M31 36L32.2 39L35 40L32.2 41L31 44L29.8 41L27 40L29.8 39Z', fill: 'var(--accent-amber)' }),
-      svgEl('path', { d: 'M49 36L50.2 39L53 40L50.2 41L49 44L47.8 41L45 40L47.8 39Z', fill: 'var(--accent-amber)' })
+      svgEl('path', { d: 'M31.5 36.5L32.8 39.8L36 41L32.8 42.2L31.5 45.5L30.2 42.2L27 41L30.2 39.8Z', fill: 'var(--accent-amber)' }),
+      svgEl('path', { d: 'M48.5 36.5L49.8 39.8L53 41L49.8 42.2L48.5 45.5L47.2 42.2L44 41L47.2 39.8Z', fill: 'var(--accent-amber)' })
     );
-    mouth = svgEl('path', { d: 'M36 47.5Q40 52 44 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' });
-    accessory.push(svgEl('g', { class: 'glow-pulse' },
-      svgEl('path', { d: 'M29 19L31 9L37 14L40 7L43 14L49 9L51 19Z', fill: '#E3B65B', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' })
+    mouth = svgEl('path', { d: 'M36 47.8Q40 52.5 44 47.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' });
+    frontAcc.push(svgEl('g', { class: 'glow-pulse' },
+      svgEl('path', { d: 'M28.5 19.5L30.8 9.2L36.8 14.5L40 7L43.2 14.5L49.2 9.2L51.5 19.5Z', fill: '#E8BD5F', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' })
     ));
     bgParticles.push(
-      svgEl('circle', { class: 'snow-1', cx: '15', cy: '18', r: '2.1', fill: '#E3B65B' }),
+      svgEl('circle', { class: 'snow-1', cx: '14', cy: '18', r: '2.1', fill: '#E8BD5F' }),
       svgEl('circle', { class: 'snow-2', cx: '67', cy: '16', r: '2.1', fill: 'var(--accent-sage)' })
     );
   } else if (skin === 'latenight') {
     eyes = svgEl('g', null,
-      svgEl('path', { d: 'M27 40H34.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round' }),
-      svgEl('path', { d: 'M45.5 40H53', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round' }),
-      svgEl('circle', { cx: '30.8', cy: '42', r: '1.5', fill: 'var(--ghost-stroke)' }),
-      svgEl('circle', { cx: '49.2', cy: '42', r: '1.5', fill: 'var(--ghost-stroke)' })
+      svgEl('path', { d: 'M27.5 41.2Q31.5 43.4 35.5 41.2', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('path', { d: 'M44.5 41.2Q48.5 43.4 52.5 41.2', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' })
     );
-    mouth = svgEl('circle', { cx: '40', cy: '49', r: '1.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8' });
-    accessory.push(
-      svgEl('path', { d: 'M18 52Q40 46 62 52V63Q40 59 18 63Z', fill: 'var(--accent-sage)', opacity: '0.32' }),
-      svgEl('path', { class: 'glow-pulse', d: 'M62 17A6 6 0 1 0 68 24A4.8 4.8 0 1 1 62 17Z', fill: 'var(--accent-amber)' })
+    mouth = svgEl('ellipse', { cx: '40', cy: '48.5', rx: '2.1', ry: '1.7', fill: 'var(--ghost-blush)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6' });
+    frontAcc.push(
+      svgEl('path', { d: 'M17.5 50.5Q40 45 62.5 50.5V63.5Q40 59.5 17.5 63.5Z', fill: 'var(--accent-sage)', opacity: '0.35' }),
+      svgEl('path', { d: 'M17.5 50.5Q40 45 62.5 50.5', stroke: 'var(--accent-sage)', 'stroke-width': '1.5', 'stroke-dasharray': '3 3', fill: 'none', opacity: '0.65' }),
+      svgEl('path', { class: 'glow-pulse', d: 'M62 16A6 6 0 1 0 68 23A4.8 4.8 0 1 1 62 16Z', fill: 'var(--accent-amber)' })
     );
     bgParticles.push(
-      svgEl('text', { class: 'zzz-1', x: '55', y: '36', 'font-size': '9', 'font-weight': '600', fill: 'var(--accent-lavender)' }, 'z'),
-      svgEl('text', { class: 'zzz-2', x: '61', y: '28', 'font-size': '11', 'font-weight': '600', fill: 'var(--accent-lavender)' }, 'Z')
+      svgEl('text', { class: 'zzz-1', x: '56', y: '36', 'font-size': '9', 'font-weight': '600', fill: 'var(--accent-lavender)' }, 'z'),
+      svgEl('text', { class: 'zzz-2', x: '62', y: '27', 'font-size': '11', 'font-weight': '600', fill: 'var(--accent-lavender)' }, 'Z')
+    );
+  } else if (skin === 'headphones') {
+    eyes = svgEl('g', { class: 'ghost-eyes' },
+      svgEl('path', { d: 'M27.8 40.8Q31.5 37 35.2 40.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('circle', { cx: '48.5', cy: '40.2', r: '2.3', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '47.7', cy: '39.4', r: '0.75', fill: '#FFFFFF' })
+    );
+    mouth = svgEl('path', { d: 'M37.2 47.6Q40 50.3 42.8 47.6', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linecap': 'round', fill: 'none' });
+    backAcc.push(svgEl('path', { d: 'M18 39C18 20.5 28 12.5 40 12.5C52 12.5 62 20.5 62 39', stroke: 'var(--accent-lavender)', 'stroke-width': '3.4', 'stroke-linecap': 'round', fill: 'none' }));
+    frontAcc.push(
+      svgEl('rect', { x: '13.5', y: '34.5', width: '6.5', height: '12', rx: '3.2', fill: 'var(--accent-sage)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' }),
+      svgEl('rect', { x: '60', y: '34.5', width: '6.5', height: '12', rx: '3.2', fill: 'var(--accent-sage)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' })
+    );
+    bgParticles.push(
+      svgEl('text', { class: 'note-1', x: '64', y: '26', 'font-size': '10', 'font-weight': '700', fill: 'var(--accent-lavender)' }, '♪'),
+      svgEl('text', { class: 'note-2', x: '10', y: '25', 'font-size': '9', 'font-weight': '700', fill: 'var(--accent-sage)' }, '♫')
+    );
+  } else if (skin === 'sleepy') {
+    eyes = svgEl('g', { class: 'ghost-eyes' },
+      svgEl('path', { d: 'M27 39.2Q31.5 38.2 35.5 39.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('path', { d: 'M44.5 39.8Q48.5 38.2 53 39.2', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('circle', { cx: '31.5', cy: '42', r: '1.8', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '48.5', cy: '42', r: '1.8', fill: 'var(--ghost-stroke)' })
+    );
+    mouth = svgEl('ellipse', { cx: '40', cy: '49', rx: '2.6', ry: '2.2', fill: 'var(--accent-warm-soft)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7' });
+    leftPaw = svgEl('path', { d: 'M22 49C25 46.5 29.5 47.5 31.5 50.5', fill: 'var(--ghost-body)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linecap': 'round' });
+    bgParticles.push(
+      svgEl('circle', { class: 'zzz-1', cx: '61', cy: '31', r: '2.5', fill: 'var(--accent-lavender-soft)', stroke: 'var(--accent-lavender)', 'stroke-width': '1.2' }),
+      svgEl('circle', { class: 'zzz-2', cx: '66', cy: '23', r: '3.6', fill: 'var(--accent-lavender-soft)', stroke: 'var(--accent-lavender)', 'stroke-width': '1.2' })
     );
   } else if (skin === 'hat_smile') {
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('path', { d: 'M27 40Q31 35.5 35 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' }),
-      svgEl('path', { d: 'M45 40Q49 35.5 53 40', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' })
+      svgEl('path', { d: 'M27.5 40.8Q31.5 36 35.5 40.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' }),
+      svgEl('path', { d: 'M44.5 40.8Q48.5 36 52.5 40.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.3', 'stroke-linecap': 'round', fill: 'none' })
     );
-    mouth = svgEl('path', { d: 'M36.5 47.5Q40 51.5 43.5 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' });
-    accessory.push(
-      svgEl('path', { d: 'M31 18L41 5L49 18Z', fill: 'var(--accent-sage)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linejoin': 'round' }),
-      svgEl('circle', { cx: '41', cy: '4.2', r: '2.4', fill: 'var(--accent-warm)' })
+    mouth = svgEl('path', { d: 'M36.5 47.5Q40 51.6 43.5 47.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round', fill: 'none' });
+    frontAcc.push(
+      svgEl('path', { d: 'M30.5 18.5L41 5.5L49.5 18.5Z', fill: 'var(--accent-sage)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
+      svgEl('circle', { cx: '41', cy: '4.8', r: '2.5', fill: 'var(--accent-warm)' })
     );
-    bgParticles.push(svgEl('path', { class: 'glow-pulse', d: 'M66 24L67.2 27L70 28L67.2 29L66 32L64.8 29L62 28L64.8 27Z', fill: 'var(--accent-amber)' }));
+    bgParticles.push(svgEl('path', { class: 'glow-pulse', d: 'M66 24L67.3 27.2L70.5 28.5L67.3 29.8L66 33L64.7 29.8L61.5 28.5L64.7 27.2Z', fill: 'var(--accent-amber)' }));
   } else {
+    // Default 'coffee': tired-but-caring worker ghost holding iced Americano
     eyes = svgEl('g', { class: 'ghost-eyes' },
-      svgEl('path', { d: 'M27 39H35', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round' }),
-      svgEl('path', { d: 'M45 39H53', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linecap': 'round' }),
-      svgEl('circle', { cx: '31', cy: '41.5', r: '1.8', fill: 'var(--ghost-stroke)' }),
-      svgEl('circle', { cx: '49', cy: '41.5', r: '1.8', fill: 'var(--ghost-stroke)' })
+      svgEl('path', { d: 'M27 38.8H35.5', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round' }),
+      svgEl('path', { d: 'M44.5 38.8H53', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.1', 'stroke-linecap': 'round' }),
+      svgEl('circle', { cx: '31.2', cy: '41.6', r: '2.1', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '30.5', cy: '40.8', r: '0.65', fill: '#FFFFFF' }),
+      svgEl('circle', { cx: '48.8', cy: '41.6', r: '2.1', fill: 'var(--ghost-stroke)' }),
+      svgEl('circle', { cx: '48.1', cy: '40.8', r: '0.65', fill: '#FFFFFF' })
     );
-    mouth = svgEl('path', { d: 'M37 48.5H43', stroke: 'var(--ghost-stroke)', 'stroke-width': '2', 'stroke-linecap': 'round' });
-    accessory.push(svgEl('g', { transform: 'translate(56, 44)' },
-      svgEl('path', { d: 'M2 4L4.2 17H12.8L15 4H2Z', fill: 'var(--bg-card)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linejoin': 'round' }),
-      svgEl('path', { d: 'M3.5 9.5H13.5L12.8 17H4.2L3.5 9.5Z', fill: 'var(--accent-lavender)', opacity: '0.55' }),
-      svgEl('path', { d: 'M9.5 4L11 -1', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.6', 'stroke-linecap': 'round' })
+    mouth = svgEl('path', { d: 'M37.5 48.2Q40 49.8 42.5 48.2', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.9', 'stroke-linecap': 'round', fill: 'none' });
+    rightPaw = svgEl('path', { d: 'M59.5 47.5C61.8 49.5 60.5 53 57.5 52.8', fill: 'var(--ghost-body)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.8', 'stroke-linecap': 'round' });
+    frontAcc.push(svgEl('g', { transform: 'translate(56.5, 42.5)' },
+      svgEl('path', { d: 'M2 5L4.2 18H12.8L15 5H2Z', fill: 'var(--bg-card)', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7', 'stroke-linejoin': 'round' }),
+      svgEl('path', { d: 'M3.4 10H13.6L12.8 18H4.2L3.4 10Z', fill: '#8B6854', opacity: '0.68' }),
+      svgEl('rect', { x: '6', y: '11.2', width: '2.4', height: '2.4', rx: '0.5', fill: '#FFFFFF', opacity: '0.75' }),
+      svgEl('rect', { x: '9.4', y: '12.6', width: '2.2', height: '2.2', rx: '0.5', fill: '#FFFFFF', opacity: '0.65' }),
+      svgEl('path', { d: 'M1.2 5H15.8', stroke: 'var(--ghost-stroke)', 'stroke-width': '1.7', 'stroke-linecap': 'round' }),
+      svgEl('path', { d: 'M9.5 5L11.2 -0.5', stroke: 'var(--accent-sage)', 'stroke-width': '1.8', 'stroke-linecap': 'round' })
     ));
   }
 
-  const tie = skin !== 'newyear'
-    ? svgEl('path', { d: 'M40 53L37.9 59L40 61.5L42.1 59L40 53Z', fill: 'var(--accent-sage)', opacity: '0.9' })
+  // Soft tiny worker necktie (subtle & cozy)
+  const tie = (skin !== 'newyear' && skin !== 'latenight')
+    ? svgEl('path', { d: 'M40 53.5L38 58.6L40 61L42 58.6L40 53.5Z', fill: 'var(--accent-sage)', opacity: '0.88' })
     : null;
 
   return svgEl('svg', { viewBox: '0 0 80 80', width: size, height: size, class: 'ghost-float', fill: 'none', 'aria-hidden': 'true' },
     bgParticles,
-    svgEl('ellipse', { cx: '40', cy: '73', rx: '18', ry: '3.2', fill: 'var(--ghost-shadow)' }),
-    svgEl('path', { d: 'M19 64V35C19 22.5 28.4 14 40 14C51.6 14 61 22.5 61 35V64C61 64 55.8 59.2 51.5 63C47.2 66.8 44.2 60.5 40 60.5C35.8 60.5 32.8 66.8 28.5 63C24.2 59.2 19 64 19 64Z', fill: 'var(--ghost-body)', stroke: 'var(--ghost-stroke)', 'stroke-width': '2.2', 'stroke-linejoin': 'round' }),
-    svgEl('ellipse', { class: 'glow-pulse', cx: '25.5', cy: '45', rx: '3.4', ry: '1.9', fill: 'var(--ghost-blush)' }),
-    svgEl('ellipse', { class: 'glow-pulse', cx: '54.5', cy: '45', rx: '3.4', ry: '1.9', fill: 'var(--ghost-blush)' }),
+    svgEl('ellipse', { class: 'ghost-shadow', cx: '40', cy: '73', rx: '17', ry: '3.2', fill: 'var(--ghost-shadow)' }),
+    backAcc,
+    // Plump squishy cloud-spirit body
+    svgEl('path', {
+      d: 'M18.5 61.5C18 52 17.5 43.5 18 35.5C18.6 22.8 27.6 15 40 15C52.4 15 61.4 22.8 62 35.5C62.5 43.5 62 52 61.5 61.5C61.3 64.5 57.6 65.2 55.2 63.3C52.8 61.4 50.4 61.4 48 63.6C45.6 65.8 42.6 62 40 62C37.4 62 34.4 65.8 32 63.6C29.6 61.4 27.2 61.4 24.8 63.3C22.4 65.2 18.7 64.5 18.5 61.5Z',
+      fill: 'var(--ghost-body)',
+      stroke: 'var(--ghost-stroke)',
+      'stroke-width': '2.1',
+      'stroke-linejoin': 'round'
+    }),
+    // Soft luminous top-left gloss crescent for dimensional warmth
+    svgEl('path', { d: 'M24.5 31C25.5 24 30.5 19.5 37 18.8', stroke: '#FFFFFF', 'stroke-width': '2.4', 'stroke-linecap': 'round', opacity: '0.68' }),
+    // Soft pastel rosy cheeks
+    svgEl('ellipse', { class: 'glow-pulse', cx: '25.8', cy: '45.5', rx: '3.8', ry: '2.1', fill: 'var(--ghost-blush)', opacity: '0.88' }),
+    svgEl('ellipse', { class: 'glow-pulse', cx: '54.2', cy: '45.5', rx: '3.8', ry: '2.1', fill: 'var(--ghost-blush)', opacity: '0.88' }),
     eyes,
     mouth,
     tie,
-    accessory
+    leftPaw,
+    rightPaw,
+    frontAcc
   );
 }
 
@@ -991,7 +1110,7 @@ function showGhostBubble(text) {
   b.textContent = text;
   b.classList.add('show');
   clearTimeout(bubbleTimer);
-  bubbleTimer = setTimeout(() => b.classList.remove('show'), 3200);
+  bubbleTimer = setTimeout(() => b.classList.remove('show'), 3600);
 }
 
 function triggerGhostMotion() {
@@ -1033,34 +1152,75 @@ function closeModal() {
 }
 
 function openGhostWardrobeModal() {
-  const grid = el('div', { className: 'grid-2-fixed' },
-    GHOST_THEMES.map(g => {
+  const activeFest = getActiveFestivalSkin();
+
+  const dailyGrid = el('div', { className: 'grid-3-fixed', style: 'gap:8px;' },
+    GHOST_DAILY_THEMES.map(g => {
       const on = state.ghostOverride === g.id;
+      const previewSkin = g.id === 'auto' ? (activeFest ? activeFest.skin : 'coffee') : g.id;
       return el('button', {
         type: 'button',
-        className: 'subtle-row text-xs',
-        style: {
-          textAlign: 'left',
-          borderColor: on ? 'var(--accent-lavender)' : 'var(--border-hairline)',
-          backgroundColor: on ? 'var(--accent-lavender-soft)' : 'var(--bg-subtle)',
-          color: on ? 'var(--accent-lavender)' : 'var(--text-main)'
-        },
+        className: `wardrobe-card btn-tactile ${on ? 'active' : ''}`,
         onClick: () => {
           if (commitMutation(s => { s.ghostOverride = g.id; })) {
             renderHome();
             closeModal();
             triggerGhostMotion();
+            showGhostBubble(g.id === 'auto' ? '已切回自动随作息与节日换装 ✨' : `已换上「${g.short}」`);
           }
         }
-      }, g.label);
+      },
+        createGhostSVGElement(previewSkin, 52),
+        el('div', { className: 'text-2xs font-medium' }, g.short)
+      );
     })
   );
+
+  const festGrid = el('div', { className: 'grid-2-fixed', style: 'gap:8px;' },
+    GHOST_FESTIVAL_THEMES.map(f => {
+      const inWindow = activeFest && activeFest.skin === f.id;
+      return el('button', {
+        type: 'button',
+        className: `wardrobe-card btn-tactile ${inWindow ? 'active' : 'festival-locked'}`,
+        onClick: () => {
+          if (inWindow) {
+            if (commitMutation(s => { s.ghostOverride = 'auto'; })) {
+              renderHome();
+              closeModal();
+              triggerGhostMotion();
+              showGhostBubble(`${f.label} 当季自动出场中 ✨`);
+            }
+          } else {
+            showToast(`${f.label} 将在「${f.windowText}」惊喜出场，保留节日仪式感 ✨`);
+          }
+        }
+      },
+        createGhostSVGElement(f.id, 52),
+        el('div', { className: 'text-2xs font-medium' }, f.label),
+        el('div', { className: 'text-2xs text-muted', style: 'font-size:10px;' }, inWindow ? '当季生效中 ✨' : f.windowText)
+      );
+    })
+  );
+
   openModalWithNodes([
     el('div', { className: 'row-between' },
-      el('span', { className: 'text-sm font-semibold' }, '小幽灵节日与动态衣柜'),
+      el('span', { className: 'text-sm font-semibold' }, '小幽灵衣柜'),
       el('button', { type: 'button', className: 'text-xs text-muted', onClick: closeModal }, '✕')
     ),
-    grid
+    el('div', { className: 'stack-sm' },
+      el('div', { className: 'row-between text-xs' },
+        el('span', { className: 'font-semibold text-sub' }, '日常装扮（随时可换）'),
+        el('span', { className: 'text-2xs text-muted' }, '选「自动」可触发节日限定')
+      ),
+      dailyGrid
+    ),
+    el('div', { className: 'stack-sm', style: 'padding-top:6px; border-top:1px solid var(--border-hairline);' },
+      el('div', { className: 'row-between text-xs' },
+        el('span', { className: 'font-semibold text-sub' }, '节日限定纪念册'),
+        el('span', { className: 'text-2xs text-muted' }, '限时自动惊喜出场')
+      ),
+      festGrid
+    )
   ]);
 }
 
@@ -1173,29 +1333,16 @@ function renderOnboarding() {
       )
     );
   } else if (obStep === 3) {
-    const baseVal = isOnboardingReplay || d.budgetConfigured ? String(d.baselineIncome) : '';
-    const saveVal = isOnboardingReplay || d.budgetConfigured ? String(d.savingsGoal) : '';
-    const baseInput = el('input', {
-      id: 'obBase',
+    const capInput = el('input', {
+      id: 'obCap',
       type: 'number',
       min: '0',
-      step: '0.01',
-      placeholder: '可跳过，如 12000',
-      value: baseVal,
+      step: '1',
+      placeholder: '可不填，如 5000',
+      value: d.spendingCap || '',
       className: 'text-sm font-semibold tabular-nums',
-      style: 'width:130px; text-align:right;',
-      onInput: (e) => { d.baselineIncome = e.target.value; d.budgetConfigured = e.target.value.trim() !== ''; }
-    });
-    const saveInput = el('input', {
-      id: 'obSave',
-      type: 'number',
-      min: '0',
-      step: '0.01',
-      placeholder: '可选，如 2000',
-      value: saveVal,
-      className: 'text-sm font-semibold tabular-nums',
-      style: 'width:130px; text-align:right; color:var(--accent-sage);',
-      onInput: (e) => { d.savingsGoal = e.target.value; }
+      style: 'width:128px; text-align:right; color:var(--accent-sage);',
+      onInput: (e) => { d.spendingCap = e.target.value; }
     });
     const payInput = el('input', {
       id: 'obPay',
@@ -1204,20 +1351,51 @@ function renderOnboarding() {
       max: '31',
       value: String(d.payday || 15),
       className: 'text-sm font-semibold tabular-nums',
-      style: 'width:90px; text-align:right;',
+      style: 'width:84px; text-align:right;',
       onInput: (e) => { d.payday = e.target.value; }
     });
+    const billInput = el('input', {
+      id: 'obBillDay',
+      type: 'number',
+      min: '1',
+      max: '31',
+      value: String(d.billingDay || 1),
+      className: 'text-sm font-semibold tabular-nums',
+      style: 'width:84px; text-align:right;',
+      onInput: (e) => { d.billingDay = e.target.value; }
+    });
+
+    const cycleChoices = [
+      { id: 'month', label: '自然月（1号起）' },
+      { id: 'payday', label: '发薪日起算' },
+      { id: 'billing', label: '信用卡账单日起' }
+    ];
 
     box.appendChild(
       el('div', { className: 'stack-md' },
         el('div', { className: 'stack-sm', style: 'gap:4px;' },
-          el('div', { style: 'font-size:18px; font-weight:600;' }, '存钱计划 & 发薪日（可跳过）'),
-          el('div', { className: 'text-xs text-sub' }, '填写后为你估算“今日安心额度”；不想填也可以直接跳过先记账。')
+          el('div', { style: 'font-size:18px; font-weight:600;' }, '首页按什么周期统计已花？'),
+          el('div', { className: 'text-xs text-sub' }, '无需填写工资或银行卡余额！选一个最顺手的周期，花销上限可随时设或跳过。')
+        ),
+        el('div', { className: 'row-wrap', style: 'gap:6px;' },
+          cycleChoices.map(c => {
+            const on = (d.cycleMode || 'month') === c.id;
+            return el('button', {
+              type: 'button',
+              className: 'pill-btn btn-tactile',
+              style: {
+                backgroundColor: on ? 'var(--accent-lavender-soft)' : 'var(--bg-subtle)',
+                borderColor: on ? 'var(--accent-lavender)' : 'var(--border-hairline)',
+                color: on ? 'var(--accent-lavender)' : 'var(--text-sub)'
+              },
+              onClick: () => { d.cycleMode = c.id; renderOnboarding(); }
+            }, c.label);
+          })
         ),
         el('div', { className: 'stack-sm' },
-          el('div', { className: 'subtle-row row-between text-xs' }, el('span', null, '本月到账参考基线'), baseInput),
-          el('div', { className: 'subtle-row row-between text-xs' }, el('span', { style: 'color:var(--accent-sage); font-weight:500;' }, '每月计划存下'), saveInput),
-          el('div', { className: 'subtle-row row-between text-xs' }, el('span', null, '发薪日（每月几号）'), payInput)
+          el('div', { className: 'subtle-row row-between text-xs' }, el('span', { style: 'color:var(--accent-sage); font-weight:500;' }, '每期花销上限（可选）'), capInput),
+          el('div', { className: 'subtle-row row-between text-xs' }, el('span', null, '发薪日（每月几号）'), payInput),
+          el('div', { className: 'subtle-row row-between text-xs' }, el('span', null, '信用卡账单日（每月几号）'), billInput)
         )
       )
     );
@@ -1231,8 +1409,8 @@ function renderOnboarding() {
           type: 'button',
           className: 'text-xs text-muted',
           style: 'padding:4px;',
-          onClick: () => { d.budgetConfigured = false; obStep = 4; renderOnboarding(); }
-        }, '暂不设置预算，先去下一步 →')
+          onClick: () => { d.spendingCap = ''; obStep = 4; renderOnboarding(); }
+        }, '暂不设花销上限，直接下一步 →')
       )
     );
   } else {
@@ -1274,7 +1452,7 @@ function renderOnboarding() {
       el('div', { className: 'stack-md' },
         el('div', { className: 'stack-sm', style: 'gap:4px;' },
           el('div', { style: 'font-size:18px; font-weight:600;' }, '固定大头账单（可选）'),
-          el('div', { className: 'text-xs text-sub' }, '房租/水电预留可交后改实付；点 + 可添停车月卡或年费会员（自动按12个月逐分分摊）。')
+          el('div', { className: 'text-xs text-sub' }, '房租/水电预留可交后改实付；首页可一键切换“计入/另计固定刚需”。')
         ),
         el('div', { className: 'subtle-row stack-sm text-xs' },
           el('div', { className: 'row-between' }, el('span', null, '房租 / 房贷（没有填 0）'), rentInp),
@@ -1334,27 +1512,12 @@ function toggleObAcc(id) {
 
 function saveObStep3() {
   const d = ensureObDraft();
-  const bRaw = document.getElementById('obBase')?.value?.trim() ?? '';
-  const sRaw = document.getElementById('obSave')?.value?.trim() ?? '';
+  const cRaw = document.getElementById('obCap')?.value?.trim() ?? '';
   const pRaw = parseInt(document.getElementById('obPay')?.value, 10);
-  if (bRaw !== '') {
-    const bc = parseDecimalToCentsStrict(bRaw, false);
-    if (bc.cents !== null && bc.cents > 0) {
-      d.baselineIncome = centsToYuan(bc.cents);
-      d.budgetConfigured = true;
-    } else if (bc.cents === 0) {
-      d.budgetConfigured = false;
-    }
-  } else {
-    d.budgetConfigured = false;
-  }
-  if (sRaw !== '') {
-    const sc = parseDecimalToCentsStrict(sRaw, false);
-    if (sc.cents !== null && sc.cents >= 0) d.savingsGoal = centsToYuan(sc.cents);
-  } else {
-    d.savingsGoal = 0;
-  }
+  const bRaw = parseInt(document.getElementById('obBillDay')?.value, 10);
+  d.spendingCap = cRaw;
   if (pRaw >= 1 && pRaw <= 31) d.payday = pRaw;
+  if (bRaw >= 1 && bRaw <= 31) d.billingDay = bRaw;
   obStep = 4;
   renderOnboarding();
 }
@@ -1397,6 +1560,9 @@ function finishOnboarding() {
   const rDayNum = parseInt(d.rentDay, 10);
   const rDay = (rDayNum >= 1 && rDayNum <= 31) ? rDayNum : null;
 
+  const capParsed = parseDecimalToCentsStrict(d.spendingCap || '0', false);
+  const capCents = capParsed.cents && capParsed.cents > 0 ? capParsed.cents : 0;
+
   const existingRent = state.fixedBills.find(b => b.id === 'f_rent');
   const nextFixed = [];
   if (rCents > 0 || uCents > 0) {
@@ -1418,15 +1584,14 @@ function finishOnboarding() {
   const ok = commitMutation(s => {
     s.accounts = structuredClone(d.accounts);
     s.defaultAccountId = d.defaultAccountId;
-    s.budgetConfigured = Boolean(d.budgetConfigured);
-    if (d.budgetConfigured && Number(d.baselineIncome) > 0) {
-      s.baselineIncomeCents = toCents(d.baselineIncome, 1200000);
-      s.baselineIncome = centsToYuan(s.baselineIncomeCents);
-    }
-    s.savingsGoalCents = toCents(d.savingsGoal ?? 0, 0);
-    s.savingsGoal = centsToYuan(s.savingsGoalCents);
+    s.cycleMode = ['month', 'payday', 'billing'].includes(d.cycleMode) ? d.cycleMode : 'month';
+    s.spendingCapCents = capCents;
+    s.spendingCap = centsToYuan(capCents);
+    s.budgetConfigured = capCents > 0;
     const p = parseInt(d.payday, 10);
     if (p >= 1 && p <= 31) s.payday = p;
+    const bd = parseInt(d.billingDay, 10);
+    if (bd >= 1 && bd <= 31) s.billingDay = bd;
     s.fixedBills = nextFixed;
     s.onboarded = true;
   });
@@ -1436,10 +1601,10 @@ function finishOnboarding() {
   obDraft = null;
   obTempFixed = [];
   renderAll();
-  setTimeout(() => showGhostBubble('准备好啦，随时记账或导入账单吧'), 220);
+  setTimeout(() => showGhostBubble('准备好啦，随手记一笔或连记几笔试试吧'), 220);
 }
 
-// ==================== METRICS, EXACT AMORTIZATION & SNAPSHOT BALANCES ====================
+// ==================== METRICS, CYCLE WINDOW, EXACT AMORTIZATION & SNAPSHOT BALANCES ====================
 // Exact 12-month integer-cent amortization: 100.00 CNY -> months 1..4 get 834 cents (8.34), months 5..12 get 833 cents (8.33); 12-month sum === 10000 cents!
 function getFixedMonthlyCostCents(b, month1Based = (new Date().getMonth() + 1)) {
   const amtCents = typeof b.amountCents === 'number' ? b.amountCents : toCents(b.amount || 0, 0);
@@ -1476,17 +1641,69 @@ function doesTxMatchFixedBill(tx, bill) {
 
 function isFixedBillPaidInMonth(b, monthPrefix, monthExpenses) {
   if (b.paidMonths && b.paidMonths[monthPrefix]) return true;
-  if (b.paidThisMonth && !b.paidMonthKey) return true; // legacy compat if set without month key in current session
+  if (b.paidThisMonth && !b.paidMonthKey) return true;
   return monthExpenses.some(tx => doesTxMatchFixedBill(tx, b));
 }
 
 function isTxAfterSnapshot(tx, reconciledAt) {
   if (!reconciledAt) return true;
-  // Compare normalized date strings; historical backfill dates (e.g. "2020-01-01 09:00") < reconciledAt ("2026-12-17 08:00:00")
   const txDate = (tx.createdAtAfterReconcile || tx.date || '').trim();
   const snapDate = reconciledAt.trim();
   if (txDate.length === 10) return txDate > snapDate.slice(0, 10);
   return txDate > snapDate;
+}
+
+function computeSpendingCycleWindow(nowDate, cycleMode, paydayNum, billingDayNum) {
+  const pad = n => String(n).padStart(2, '0');
+  const y = nowDate.getFullYear();
+  const m1 = nowDate.getMonth() + 1;
+  const todayDay = nowDate.getDate();
+
+  const fmtISO = (yy, mm, dd) => `${yy}-${pad(mm)}-${pad(dd)}`;
+  const fmtShort = (iso) => `${iso.slice(5, 7)}.${iso.slice(8, 10)}`;
+
+  if (cycleMode !== 'payday' && cycleMode !== 'billing') {
+    const startISO = fmtISO(y, m1, 1);
+    const endISO = fmtISO(y, m1, daysInMonth(y, m1));
+    return {
+      mode: 'month',
+      title: '本月已花',
+      startISO,
+      endISO,
+      rangeLabel: `${fmtShort(startISO)} – ${fmtShort(endISO)}`
+    };
+  }
+
+  const anchorDay = Math.min(31, Math.max(1, Number(cycleMode === 'payday' ? paydayNum : billingDayNum) || 1));
+  const thisMonthAnchor = Math.min(anchorDay, daysInMonth(y, m1));
+  let sy = y, sm = m1, sd = thisMonthAnchor;
+  let ey, em, ed;
+
+  if (todayDay >= thisMonthAnchor) {
+    // Current cycle started this month on anchorDay, ends 1 day before next month's anchorDay
+    const ny = m1 === 12 ? y + 1 : y;
+    const nm = m1 === 12 ? 1 : m1 + 1;
+    const nextAnchor = Math.min(anchorDay, daysInMonth(ny, nm));
+    const endDate = new Date(Date.UTC(ny, nm - 1, nextAnchor) - 86400000);
+    ey = endDate.getUTCFullYear(); em = endDate.getUTCMonth() + 1; ed = endDate.getUTCDate();
+  } else {
+    // Current cycle started last month on anchorDay, ends 1 day before this month's anchorDay
+    const py = m1 === 1 ? y - 1 : y;
+    const pm = m1 === 1 ? 12 : m1 - 1;
+    sy = py; sm = pm; sd = Math.min(anchorDay, daysInMonth(py, pm));
+    const endDate = new Date(Date.UTC(y, m1 - 1, thisMonthAnchor) - 86400000);
+    ey = endDate.getUTCFullYear(); em = endDate.getUTCMonth() + 1; ed = endDate.getUTCDate();
+  }
+
+  const startISO = fmtISO(sy, sm, sd);
+  const endISO = fmtISO(ey, em, ed);
+  return {
+    mode: cycleMode,
+    title: cycleMode === 'payday' ? '本发薪周期已花' : '本账单周期已花',
+    startISO,
+    endISO,
+    rangeLabel: `${fmtShort(startISO)} – ${fmtShort(endISO)}`
+  };
 }
 
 function getMetrics() {
@@ -1499,35 +1716,52 @@ function getMetrics() {
   const expenses = state.transactions.filter(t => t.kind === 'expense');
   const monthExpenses = expenses.filter(t => (t.date || '').startsWith(nowMonthPrefix));
 
-  // Prevent double-deducting fixed bills that are already present as actual expense transactions this month!
+  const cycle = computeSpendingCycleWindow(now, state.cycleMode || 'month', state.payday, state.billingDay);
+  const cycleExpenses = expenses.filter(t => {
+    const d = (t.date || '').slice(0, 10);
+    return d >= cycle.startISO && d <= cycle.endISO;
+  });
+
+  // Prevent double-deducting fixed bills that are already present as actual expense transactions in the cycle!
   const matchedFixedTxIds = new Set();
+  let unpaidFixedReserveCents = 0;
   let effectiveFixedCents = 0;
   state.fixedBills.forEach(b => {
     const plannedCents = getFixedMonthlyCostCents(b, month1Based);
-    const matchingTx = monthExpenses.find(tx => !matchedFixedTxIds.has(tx.id) && doesTxMatchFixedBill(tx, b));
+    const matchingTx = cycleExpenses.find(tx => !matchedFixedTxIds.has(tx.id) && doesTxMatchFixedBill(tx, b));
     if (matchingTx) {
-      // Actual transaction is already counted in `spentTotalCents`; do NOT reserve planned fixed cost a second time!
       matchedFixedTxIds.add(matchingTx.id);
       const paidOverride = b.paidMonths?.[nowMonthPrefix];
       if (paidOverride && typeof paidOverride.extraUtilityCents === 'number') {
         effectiveFixedCents += paidOverride.extraUtilityCents;
+        unpaidFixedReserveCents += paidOverride.extraUtilityCents;
       }
     } else if (b.paidMonths && b.paidMonths[nowMonthPrefix]) {
-      effectiveFixedCents += Number(b.paidMonths[nowMonthPrefix].actualCents ?? plannedCents);
+      const act = Number(b.paidMonths[nowMonthPrefix].actualCents ?? plannedCents);
+      effectiveFixedCents += act;
+      unpaidFixedReserveCents += act;
     } else {
       effectiveFixedCents += plannedCents;
+      unpaidFixedReserveCents += plannedCents;
     }
   });
 
   const plannedFixedTotalCents = state.fixedBills.reduce((s, b) => s + getFixedMonthlyCostCents(b, month1Based), 0);
   const spentTotalCents = monthExpenses.reduce((s, t) => s + txCents(t), 0);
+  const cycleSpentCents = cycleExpenses.reduce((s, t) => s + txCents(t), 0);
+  const heroSpentCents = state.includeFixedInHero ? (cycleSpentCents + unpaidFixedReserveCents) : cycleSpentCents;
   const disposableCents = state.baselineIncomeCents - effectiveFixedCents - state.savingsGoalCents - spentTotalCents;
 
   const { daysToPayday, isPaydayToday, safeDivisorDays } = computePaydayDistance(now, state.payday);
-  const todaySpentCents = monthExpenses.filter(t => (t.date || '').startsWith(todayStr)).reduce((s, t) => s + txCents(t), 0);
-  // Daily safe cap is computed from disposable BEFORE today's spending so today's cap stays stable while spending today!
-  const disposableStartOfTodayCents = disposableCents + todaySpentCents;
-  const dailySafeCents = Math.max(0, Math.round(disposableStartOfTodayCents / Math.max(1, safeDivisorDays)));
+  const todayTxs = expenses.filter(t => (t.date || '').startsWith(todayStr));
+  const todaySpentCents = todayTxs.reduce((s, t) => s + txCents(t), 0);
+  const todayCount = todayTxs.length;
+
+  const capCents = state.spendingCapCents || 0;
+  const remainingCapCents = capCents > 0 ? (capCents - heroSpentCents) : 0;
+  const dailySafeCents = capCents > 0
+    ? Math.max(0, Math.round((remainingCapCents + todaySpentCents) / Math.max(1, safeDivisorDays)))
+    : 0;
 
   const computedAccounts = state.accounts.filter(a => a.enabled && !a.archived).map(acc => {
     const hasSnapshot = acc.reconciledAt && (acc.type === 'liquid' ? acc.reconciledBalanceCents !== null : acc.reconciledDebtCents !== null);
@@ -1551,7 +1785,6 @@ function getMetrics() {
       });
       return { ...acc, isCalibrated, currentValueCents: balCents, currentValue: centsToYuan(balCents) };
     } else {
-      // Signed debt: positive = owes bank; negative = credit overpayment surplus (溢缴款)
       let signedDebtCents = hasSnapshot ? acc.reconciledDebtCents : acc.initialDebtCents;
       state.transactions.forEach(t => {
         if (hasSnapshot && !isTxAfterSnapshot(t, acc.reconciledAt)) return;
@@ -1580,7 +1813,6 @@ function getMetrics() {
   const creditAccounts = computedAccounts.filter(a => a.type === 'credit');
   const calibratedCount = computedAccounts.filter(a => a.isCalibrated).length;
   const liquidTotalCents = liquidAccounts.filter(a => a.isCalibrated).reduce((s, a) => s + a.currentValueCents, 0);
-  // Signed credit debt preserves net assets conservation across overpayments (e.g. 1000 liquid, 100 debt -> pay 150 -> 850 liquid, -50 debt -> net 900!)
   const signedCreditTotalCents = creditAccounts.filter(a => a.isCalibrated).reduce((s, a) => s + a.signedDebtCents, 0);
   const displayCreditTotalCents = creditAccounts.filter(a => a.isCalibrated).reduce((s, a) => s + a.currentValueCents, 0);
   const netAssetsCents = liquidTotalCents - signedCreditTotalCents;
@@ -1597,6 +1829,11 @@ function getMetrics() {
   upcomingList.sort((a, b) => a.daysUntil - b.daysUntil);
 
   return {
+    cycle,
+    cycleSpentCents,
+    cycleCount: cycleExpenses.length,
+    heroSpentCents,
+    unpaidFixedReserveCents,
     fixedTotalCents: plannedFixedTotalCents,
     fixedTotal: centsToYuan(plannedFixedTotalCents),
     effectiveFixedCents,
@@ -1604,12 +1841,15 @@ function getMetrics() {
     spentTotal: centsToYuan(spentTotalCents),
     disposableCents,
     disposable: centsToYuan(disposableCents),
+    capCents,
+    remainingCapCents,
     daysToPayday,
     isPaydayToday,
     dailySafeCents,
     dailySafe: centsToYuan(dailySafeCents),
     todaySpentCents,
     todaySpent: centsToYuan(todaySpentCents),
+    todayCount,
     liquidAccounts,
     creditAccounts,
     calibratedCount,
@@ -1821,19 +2061,13 @@ function parseQuickInput(text) {
 
   const category = draftCategoryOverride || classifyMerchant(raw, raw);
 
-  // Explicit user emotion keywords ALWAYS take priority over automatic category defaults!
-  let feeling = draftFeelingOverride;
+  // Explicit user tap pill or explicit emotion keywords; default is calm unselected ('neutral') unless essential merchant
+  let feeling = draftFeelingOverride ? normalizeFeeling(draftFeelingOverride) : null;
   if (!feeling) {
-    if (/开心|超值|值得|好吃|喜欢|太爽|满足/.test(raw)) feeling = 'happy';
-    else if (/加班|好累|累了|委屈|解压|深夜|哄自己|安慰/.test(raw)) feeling = 'treat';
-    else if (
-      state.learnedRules.essentialMerchants.some(kw => raw.includes(kw)) ||
-      ['超市便利', '汽车出行', '咖啡茶饮', '医疗健康', '居家通讯'].includes(category)
-    ) {
-      feeling = 'essential';
-    } else {
-      feeling = 'neutral';
-    }
+    if (/挺值|超值|值得|开心|好吃|喜欢|太爽|满足/.test(raw)) feeling = 'happy';
+    else if (/试试看|拿不准|盲买|种草|冲动|碰运气/.test(raw)) feeling = 'try';
+    else if (state.learnedRules.essentialMerchants.some(kw => raw.includes(kw))) feeling = 'essential';
+    else feeling = 'neutral';
   }
 
   let merchant = raw;
@@ -1866,6 +2100,48 @@ function parseQuickInput(text) {
   };
 }
 
+// Smart multi-item parser ("地铁6 午饭28 奶茶18" or "停车15，午饭35，咖啡18")
+function parseQuickInputBatch(text) {
+  const raw = (text || '').trim();
+  if (!raw) return null;
+  // Never split explicit transfer / repayment sentences
+  if (/还信用卡|还花呗|信用卡还款|转到|转入|转至|转给|互转|提现/.test(raw)) {
+    return { mode: 'single', item: parseQuickInput(raw) };
+  }
+
+  // Try splitting by explicit punctuation first (comma, semicolon, Chinese pause, newline, plus)
+  let chunks = raw.split(/[，,；;、\n+]+/).map(s => s.trim()).filter(Boolean);
+  if (chunks.length < 2) {
+    // Try space-separated pairs where EACH token itself contains both text AND a price (e.g. "地铁6 午饭28 奶茶18")
+    const spaceTokens = raw.split(/\s+/).filter(Boolean);
+    if (spaceTokens.length >= 2 && spaceTokens.every(tok => /[\u4e00-\u9fa5a-zA-Z]/.test(tok) && /\d+(?:\.\d{1,2})?/.test(tok) && !/^\d+[-–]\d+/.test(tok))) {
+      chunks = spaceTokens;
+    }
+  }
+
+  if (chunks.length >= 2) {
+    const parsedItems = [];
+    let allValid = true;
+    for (const ch of chunks) {
+      const p = parseQuickInput(ch);
+      if (!p || p.kind !== 'expense' || p.ambiguousDecimal || !p.amountCents || p.amountCents <= 0) {
+        allValid = false;
+        break;
+      }
+      parsedItems.push(p);
+    }
+    if (allValid && parsedItems.length >= 2) {
+      return {
+        mode: 'batch',
+        items: parsedItems,
+        totalCents: parsedItems.reduce((s, it) => s + it.amountCents, 0)
+      };
+    }
+  }
+
+  return { mode: 'single', item: parseQuickInput(raw) };
+}
+
 function cycleDraftAccount() {
   const enabled = state.accounts.filter(a => a.enabled && !a.archived);
   if (enabled.length <= 1) return;
@@ -1884,34 +2160,71 @@ function cycleDraftCategory() {
   previewQuickParse();
 }
 
+function selectDraftFeeling(feelingId) {
+  const norm = normalizeFeeling(feelingId);
+  const currentEffective = draftFeelingOverride || parseQuickInput(document.getElementById('quickInput')?.value || '')?.feeling || 'neutral';
+  // Tap active pill again to deselect back to plain ordinary record ('neutral')
+  draftFeelingOverride = currentEffective === norm ? 'neutral' : norm;
+  previewQuickParse();
+}
+
+function renderFeelingPills(activeFeeling) {
+  const strip = document.getElementById('feelingStrip');
+  if (!strip) return;
+  strip.querySelectorAll('.feeling-pill[data-feeling]').forEach(btn => {
+    const fid = btn.getAttribute('data-feeling');
+    btn.classList.remove('active-essential', 'active-happy', 'active-try');
+    if (fid === activeFeeling) {
+      btn.classList.add(`active-${fid}`);
+    }
+  });
+}
+
 function previewQuickParse() {
   const val = document.getElementById('quickInput')?.value || '';
   const box = document.getElementById('quickPreview');
   const tagsBox = document.getElementById('quickPreviewTags');
-  const guardBox = document.getElementById('gentleGuardBanner');
-  const feelBtn = document.getElementById('draftFeelingBtn');
-  if (!box || !tagsBox || !guardBox) return;
+  const feelStrip = document.getElementById('feelingStrip');
+  if (!box || !tagsBox) return;
 
-  const p = parseQuickInput(val);
+  const res = parseQuickInputBatch(val);
   clearChildren(tagsBox);
 
+  if (!res) {
+    box.classList.add('hidden');
+    return;
+  }
+
+  if (res.mode === 'batch') {
+    box.classList.remove('hidden');
+    if (feelStrip) feelStrip.classList.remove('hidden');
+    renderFeelingPills(draftFeelingOverride || 'neutral');
+    tagsBox.appendChild(
+      el('span', { style: 'padding:2px 8px; border-radius:999px; background-color:var(--accent-sage-soft); color:var(--accent-sage); font-weight:600;' }, `连记 ${res.items.length} 笔 · 共 ${formatMoney(res.totalCents)}`)
+    );
+    res.items.forEach(it => {
+      tagsBox.appendChild(
+        el('span', { className: 'text-2xs text-sub', style: 'padding:2px 7px; border-radius:999px; background-color:var(--bg-subtle);' }, `${it.merchant} ${formatMoney(it.amountCents, { trimZeroCents: true })}`)
+      );
+    });
+    return;
+  }
+
+  const p = res.item;
   if (!p || (!p.amountCents && !p.ambiguousDecimal)) {
     box.classList.add('hidden');
-    guardBox.classList.add('hidden');
     return;
   }
 
   box.classList.remove('hidden');
   if (p.ambiguousDecimal) {
-    feelBtn.classList.add('hidden');
-    guardBox.classList.add('hidden');
+    if (feelStrip) feelStrip.classList.add('hidden');
     tagsBox.appendChild(el('span', { style: 'color:var(--accent-warm); font-weight:500;' }, `金额「${p.rawToken}」超过两位小数，请修改为准确分值`));
     return;
   }
 
   if (p.kind === 'transfer') {
-    feelBtn.classList.add('hidden');
-    guardBox.classList.add('hidden');
+    if (feelStrip) feelStrip.classList.add('hidden');
     if (p.needsAccountSetup) {
       tagsBox.appendChild(el('span', { style: 'color:var(--accent-amber); font-weight:500;' }, `⚠ ${p.setupHint}`));
     } else {
@@ -1924,8 +2237,8 @@ function previewQuickParse() {
     return;
   }
 
-  feelBtn.classList.remove('hidden');
-  const f = FEELINGS.find(x => x.id === p.feeling) || FEELINGS[0];
+  if (feelStrip) feelStrip.classList.remove('hidden');
+  renderFeelingPills(p.feeling);
 
   if (p.multipleCandidates && p.multipleCandidates.length > 1) {
     p.multipleCandidates.forEach(cand => {
@@ -1951,42 +2264,73 @@ function previewQuickParse() {
   tagsBox.appendChild(el('button', {
     type: 'button',
     title: '点击切换付款账户',
-    style: 'padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub); border:1px solid var(--border-hairline);',
+    style: 'padding:3px 9px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub); border:1px solid var(--border-hairline);',
     onClick: cycleDraftAccount
   }, getAccLabel(p.account)));
   tagsBox.appendChild(el('button', {
     type: 'button',
     title: '点击切换分类',
-    style: 'padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub); border:1px solid var(--border-hairline);',
+    style: 'padding:3px 9px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub); border:1px solid var(--border-hairline);',
     onClick: cycleDraftCategory
   }, p.category));
-  tagsBox.appendChild(el('button', {
-    type: 'button',
-    title: '点击切换消费体感',
-    style: `padding:2px 8px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;`,
-    onClick: cycleDraftFeeling
-  }, f.label));
-
-  const thCents = state.guardThresholdCents || 15000;
-  const hitGuard = state.learnedRules.guardCategories.find(g => normalizeCategory(g.category) === p.category && p.amountCents >= thCents);
-  if (hitGuard) {
-    guardBox.classList.remove('hidden');
-    document.getElementById('gentleGuardText').textContent = `轻提醒：你之前在「${p.category}」类标记过吃灰，这次超过阈值 ${formatMoney(thCents, { trimZeroCents: true })}，确定需要吗？`;
-  } else {
-    guardBox.classList.add('hidden');
-  }
-}
-
-function cycleDraftFeeling() {
-  const cur = draftFeelingOverride || parseQuickInput(document.getElementById('quickInput')?.value || '')?.feeling || 'neutral';
-  draftFeelingOverride = FEELINGS[(FEELINGS.findIndex(x => x.id === cur) + 1) % FEELINGS.length].id;
-  previewQuickParse();
 }
 
 function handleQuickSubmit() {
   const input = document.getElementById('quickInput');
   if (!input) return;
-  const p = parseQuickInput(input.value);
+  const res = parseQuickInputBatch(input.value);
+  if (!res) { showToast('需要包含金额哦，比如“2杯拿铁 39元”或“地铁6 午饭28”'); return; }
+
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const dateStr = `${getTodayISO()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const createdStamp = getNowLocalISO();
+
+  if (res.mode === 'batch') {
+    const createdIds = [];
+    const records = res.items.map((it, idx) => {
+      const id = `t_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`;
+      createdIds.push(id);
+      return {
+        id,
+        kind: 'expense',
+        source: 'manual',
+        date: dateStr,
+        createdAtAfterReconcile: createdStamp,
+        merchant: it.merchant,
+        amount: centsToYuan(it.amountCents),
+        amountCents: it.amountCents,
+        category: it.category,
+        accountId: it.account.id,
+        feeling: draftFeelingOverride ? normalizeFeeling(draftFeelingOverride) : it.feeling,
+        reflection: null
+      };
+    });
+
+    const ok = commitMutation(s => {
+      for (let i = records.length - 1; i >= 0; i--) s.transactions.unshift(records[i]);
+    });
+    if (!ok) return;
+
+    input.value = '';
+    draftFeelingOverride = null;
+    draftAccountOverrideId = null;
+    draftCategoryOverride = null;
+    draftAmountOverrideCents = null;
+    document.getElementById('quickPreview').classList.add('hidden');
+
+    renderAll();
+    triggerGhostMotion();
+    showGhostBubble(`一口气帮你记好了 ${records.length} 笔 ✨`);
+    showToast(
+      `已连记 ${records.length} 笔 · 共 ${formatMoney(res.totalCents)}`,
+      '全部撤销',
+      () => undoTransactionsByIds(createdIds)
+    );
+    return;
+  }
+
+  const p = res.item;
   if (!p) { showToast('需要包含金额哦，比如“2杯拿铁 39元”'); return; }
   if (p.ambiguousDecimal) {
     showToast(`金额「${p.rawToken}」超过两位小数，请确认具体分值后再记`);
@@ -2002,12 +2346,7 @@ function handleQuickSubmit() {
     return;
   }
 
-  const now = new Date();
-  const pad = n => String(n).padStart(2, '0');
-  const dateStr = `${getTodayISO()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-  const createdStamp = getNowLocalISO();
   const newId = (p.kind === 'transfer' ? 'tr_' : 't_') + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-
   const newRecord = p.kind === 'transfer'
     ? {
         id: newId,
@@ -2048,28 +2387,33 @@ function handleQuickSubmit() {
   draftCategoryOverride = null;
   draftAmountOverrideCents = null;
   document.getElementById('quickPreview').classList.add('hidden');
-  document.getElementById('gentleGuardBanner').classList.add('hidden');
 
   renderAll();
   triggerGhostMotion();
   if (p.kind === 'transfer') {
     showGhostBubble('内部转账已更新两边余额 ⇄');
+  } else if (p.feeling === 'try') {
+    showGhostBubble('记好啦，7 天后轻轻问你值不值 ✨');
   } else {
     showGhostBubble(`已记入 ${getAccLabel(p.account)}`);
   }
   showToast(
     `已记好：${newRecord.merchant} ${formatMoney(newRecord.amountCents)}`,
     '撤销',
-    () => undoTransactionById(newId)
+    () => undoTransactionsByIds([newId])
   );
 }
 
 function undoTransactionById(txId) {
-  const target = state.transactions.find(t => t.id === txId);
-  if (!target) return;
-  if (commitMutation(s => { s.transactions = s.transactions.filter(t => t.id !== txId); })) {
+  undoTransactionsByIds([txId]);
+}
+
+function undoTransactionsByIds(txIds) {
+  const idSet = new Set(txIds || []);
+  if (idSet.size === 0) return;
+  if (commitMutation(s => { s.transactions = s.transactions.filter(t => !idSet.has(t.id)); })) {
     renderAll();
-    showToast('已撤销刚才那笔记录 ✓');
+    showToast(idSet.size > 1 ? `已撤销刚才连记的 ${idSet.size} 笔记录 ✓` : '已撤销刚才那笔记录 ✓');
   }
 }
 
@@ -3420,12 +3764,57 @@ function renderImportStaging() {
 
   const pendingUnc = stagingResult.uncertain.filter(u => !u.resolved);
   const skippedUncCount = stagingResult.uncertain.filter(u => u.resolved === 'self' || u.resolved === 'merge').length;
-  const addedUncCount = stagingResult.uncertain.filter(u => u.resolved && u.resolved !== 'self' && u.resolved !== 'merge').length;
-  const totalToAdd = stagingResult.normals.length + addedUncCount;
+  const addedUncItems = stagingResult.uncertain.filter(u => u.resolved && u.resolved !== 'self' && u.resolved !== 'merge');
+  const allToAdd = [...stagingResult.normals, ...addedUncItems];
+  const totalToAdd = allToAdd.length;
+  const totalAddCents = allToAdd.reduce((s, it) => s + (it.amountCents || toCents(it.amount, 0)), 0);
+  const totalDedup = stagingResult.highlights.length + skippedUncCount;
 
-  document.getElementById('statDedup').textContent = String(stagingResult.highlights.length + skippedUncCount);
-  document.getElementById('statUncertain').textContent = String(pendingUnc.length);
-  document.getElementById('statFinal').textContent = String(totalToAdd);
+  // 1. TOP PRIORITY HERO: Plain-language count + total + date coverage + category breakdown chips
+  const headerTitle = document.getElementById('stagingHeaderTitle');
+  if (headerTitle) {
+    headerTitle.textContent = totalToAdd > 0
+      ? `本次将新增 ${totalToAdd} 笔 · 共 ${formatMoney(totalAddCents)}`
+      : (pendingUnc.length > 0 ? `有 ${pendingUnc.length} 笔待确认，其余已自动去重` : '这批账单已全部记录过（无新增消费）');
+  }
+
+  const covText = document.getElementById('stagingCoverageText');
+  if (covText) {
+    const allDates = [...allToAdd, ...stagingResult.highlights, ...stagingResult.uncertain]
+      .map(x => (x.date || '').slice(0, 10)).filter(Boolean).sort();
+    const rangeStr = allDates.length >= 2
+      ? `覆盖 ${allDates[0]} 至 ${allDates[allDates.length - 1]}`
+      : (allDates.length === 1 ? `日期 ${allDates[0]}` : '');
+    const hintParts = [];
+    if (rangeStr) hintParts.push(rangeStr);
+    if (totalDedup > 0) hintParts.push(`已挡掉 ${totalDedup} 笔重复/非消费`);
+    if (pendingUnc.length > 0) hintParts.push(`${pendingUnc.length} 笔待点确认`);
+    covText.textContent = hintParts.join(' · ') || '核对下方明细无误后确认入账';
+  }
+
+  // Category summary chips for everything being added
+  const catSummaryBox = document.getElementById('stagingCategorySummary');
+  if (catSummaryBox) {
+    clearChildren(catSummaryBox);
+    const catMap = new Map();
+    allToAdd.forEach(it => {
+      const cat = normalizeCategory(it.category || classifyMerchant(`${it.merchant || ''} ${it.summary || ''}`, it.merchant || ''));
+      const cur = catMap.get(cat) || { count: 0, cents: 0 };
+      cur.count++;
+      cur.cents += (it.amountCents || toCents(it.amount, 0));
+      catMap.set(cat, cur);
+    });
+    const sortedCats = Array.from(catMap.entries()).sort((a, b) => b[1].cents - a[1].cents);
+    sortedCats.forEach(([cat, info]) => {
+      catSummaryBox.appendChild(
+        el('span', { className: 'cat-summary-chip tabular-nums' },
+          el('span', null, cat),
+          el('span', { className: 'text-muted' }, `${info.count}笔`),
+          el('span', { style: 'color:var(--accent-sage); font-weight:600;' }, formatMoney(info.cents, { trimZeroCents: true }))
+        )
+      );
+    });
+  }
 
   const commitBtn = document.getElementById('commitStagingBtn');
   if (commitBtn) {
@@ -3434,11 +3823,11 @@ function renderImportStaging() {
     } else if (pendingUnc.length > 0) {
       commitBtn.textContent = totalToAdd > 0 ? `先记 ${totalToAdd} 笔（${pendingUnc.length} 笔留箱）` : `保留 ${pendingUnc.length} 笔待核对`;
     } else {
-      commitBtn.textContent = `确认入账 ${totalToAdd} 笔`;
+      commitBtn.textContent = totalToAdd > 0 ? `确认入账 ${totalToAdd} 笔` : '完成关闭';
     }
   }
 
-  // Per-file breakdown list
+  // Per-file breakdown list (compact)
   const fileBox = document.getElementById('stagingFileSummaryList');
   if (fileBox) {
     clearChildren(fileBox);
@@ -3448,7 +3837,7 @@ function renderImportStaging() {
       reports.forEach(rep => {
         const badgeColor = rep.status === 'ok' ? 'var(--accent-sage)' : 'var(--accent-warm)';
         fileBox.appendChild(
-          el('div', { className: 'row-between text-2xs', style: 'padding:6px 10px; border-radius:10px; background-color:var(--bg-card); border:1px solid var(--border-hairline);' },
+          el('div', { className: 'row-between text-2xs', style: 'padding:5px 9px; border-radius:10px; background-color:var(--bg-subtle);' },
             el('span', { className: 'font-medium truncate', style: 'max-width:52%;' }, rep.name),
             el('span', { style: `color:${badgeColor}; text-align:right;` }, rep.detail || `${rep.count || 0} 行`)
           )
@@ -3459,7 +3848,48 @@ function renderImportStaging() {
     }
   }
 
-  // Uncertain confirmation cards (grouped cleanly, pure DOM nodes)
+  // Visible list of new expenses right under the hero summary!
+  const normWrap = document.getElementById('stagingNormalsWrap');
+  const normSummary = document.getElementById('stagingNormalsSummary');
+  const normContainer = document.getElementById('stagingNormalList');
+  if (normWrap && normContainer) {
+    clearChildren(normContainer);
+    if (allToAdd.length === 0) {
+      normWrap.classList.add('hidden');
+    } else {
+      normWrap.classList.remove('hidden');
+      if (normSummary) normSummary.textContent = `即将入账的新增消费（共 ${allToAdd.length} 笔）`;
+      const normLimit = stagingShowAllNormals ? allToAdd.length : 15;
+      allToAdd.slice(0, normLimit).forEach(n => {
+        const cat = normalizeCategory(n.category || classifyMerchant(`${n.merchant || ''} ${n.summary || ''}`, n.merchant || ''));
+        const refundBadge = n.refundedCents ? `（原 ${formatMoney(n.originalAmountCents)} 退 ${formatMoney(n.refundedCents)}）` : '';
+        normContainer.appendChild(
+          el('div', { className: 'card card-sm row-between text-xs', style: 'padding:9px 12px;' },
+            el('div', { style: 'min-width:0;' },
+              el('div', { className: 'font-medium truncate' }, `${n.merchant}${refundBadge}`),
+              el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:2px;' },
+                el('span', null, (n.date || '').slice(0, 10)),
+                el('span', { style: 'padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);' }, cat)
+              )
+            ),
+            el('span', { className: 'font-semibold tabular-nums', style: 'flex-shrink:0;' }, formatMoney(n.amountCents || toCents(n.amount, 0)))
+          )
+        );
+      });
+      if (allToAdd.length > 15) {
+        normContainer.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'text-2xs text-sub',
+            style: 'padding:6px; text-decoration:underline dotted;',
+            onClick: () => { stagingShowAllNormals = !stagingShowAllNormals; renderImportStaging(); }
+          }, stagingShowAllNormals ? '收起新增消费列表' : `展开查看全部 ${allToAdd.length} 笔新增消费`)
+        );
+      }
+    }
+  }
+
+  // 2. MIDDLE: Uncertain confirmation cards (completely hidden if 0)
   const uBox = document.getElementById('uncertainBox');
   const uList = document.getElementById('uncertainList');
   clearChildren(uList);
@@ -3512,7 +3942,7 @@ function renderImportStaging() {
         );
       } else {
         actionRow = el('div', { className: 'row-wrap' },
-          el('button', { type: 'button', className: 'btn-primary btn-tactile', style: 'padding:6px 12px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'merge', false) }, '同一笔（合并，保留手记心情）'),
+          el('button', { type: 'button', className: 'btn-primary btn-tactile', style: 'padding:6px 12px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'merge', false) }, '同一笔（合并，保留手记标签）'),
           el('button', { type: 'button', className: 'btn-ghost', style: 'padding:6px 10px;', onClick: () => resolveUncertain(u.id, 'keep_both', false) }, '两笔都留')
         );
       }
@@ -3542,68 +3972,50 @@ function renderImportStaging() {
     uBox.classList.add('hidden');
   }
 
-  // Excluded / Deduped Highlights (expandable to ALL items + 1-click restore to normals!)
+  // 3. BOTTOM (Collapsed): Filtered Duplicates / Refunds / Internal Transfers (still 100% auditable & restorable!)
+  const dedupDetails = document.getElementById('stagingDedupDetails');
+  const dedupSummary = document.getElementById('stagingDedupSummary');
   const hiContainer = document.getElementById('stagingHighlightList');
-  clearChildren(hiContainer);
-  const hiLimit = stagingShowAllHighlights ? stagingResult.highlights.length : 12;
-  const hiShown = stagingResult.highlights.slice(0, hiLimit);
-  hiShown.forEach(h => {
-    hiContainer.appendChild(
-      el('div', { className: 'card card-sm row-between text-xs', style: 'padding:10px 12px;' },
-        el('div', { style: 'min-width:0;' },
-          el('div', { className: 'font-medium truncate' }, `${h.date.slice(0, 10)} · ${h.merchant}`),
-          el('div', { className: 'text-2xs', style: 'color:var(--accent-lavender);' }, h.reason)
-        ),
-        el('div', { className: 'row-center', style: 'flex-shrink:0;' },
-          el('span', { className: 'tabular-nums text-muted' }, formatMoney(h.amountCents)),
-          !isDrill ? el('button', {
+  if (dedupDetails && hiContainer) {
+    clearChildren(hiContainer);
+    if (stagingResult.highlights.length === 0) {
+      dedupDetails.classList.add('hidden');
+    } else {
+      dedupDetails.classList.remove('hidden');
+      if (dedupSummary) {
+        dedupSummary.textContent = `已帮你挡掉 ${stagingResult.highlights.length} 笔重复 / 退款 / 内部互转（展开核查或恢复）`;
+      }
+      const hiLimit = stagingShowAllHighlights ? stagingResult.highlights.length : 12;
+      stagingResult.highlights.slice(0, hiLimit).forEach(h => {
+        hiContainer.appendChild(
+          el('div', { className: 'card card-sm row-between text-xs', style: 'padding:10px 12px;' },
+            el('div', { style: 'min-width:0;' },
+              el('div', { className: 'font-medium truncate' }, `${h.date.slice(0, 10)} · ${h.merchant}`),
+              el('div', { className: 'text-2xs', style: 'color:var(--accent-lavender);' }, h.reason)
+            ),
+            el('div', { className: 'row-center', style: 'flex-shrink:0;' },
+              el('span', { className: 'tabular-nums text-muted' }, formatMoney(h.amountCents)),
+              !isDrill ? el('button', {
+                type: 'button',
+                className: 'pill-btn text-2xs',
+                style: 'padding:2px 8px; min-height:26px;',
+                onClick: () => restoreExcludedHighlight(h._hiId)
+              }, '恢复') : null
+            )
+          )
+        );
+      });
+      if (stagingResult.highlights.length > 12) {
+        hiContainer.appendChild(
+          el('button', {
             type: 'button',
-            className: 'pill-btn text-2xs',
-            style: 'padding:2px 8px; min-height:26px;',
-            onClick: () => restoreExcludedHighlight(h._hiId)
-          }, '恢复') : null
-        )
-      )
-    );
-  });
-  if (stagingResult.highlights.length > 12) {
-    hiContainer.appendChild(
-      el('button', {
-        type: 'button',
-        className: 'text-2xs text-sub',
-        style: 'padding:6px; text-decoration:underline dotted;',
-        onClick: () => { stagingShowAllHighlights = !stagingShowAllHighlights; renderImportStaging(); }
-      }, stagingShowAllHighlights ? '收起排除项列表' : `展开查看全部 ${stagingResult.highlights.length} 笔去重/非消费项`)
-    );
-  }
-
-  // Normal items to be added (expandable to ALL items!)
-  const normSummary = document.getElementById('stagingNormalsSummary');
-  if (normSummary) normSummary.textContent = `展开查看拟新增消费明细（共 ${stagingResult.normals.length} 笔）`;
-  const normContainer = document.getElementById('stagingNormalList');
-  clearChildren(normContainer);
-  const normLimit = stagingShowAllNormals ? stagingResult.normals.length : 30;
-  stagingResult.normals.slice(0, normLimit).forEach(n => {
-    const refundBadge = n.refundedCents ? `（原 ${formatMoney(n.originalAmountCents)} 退 ${formatMoney(n.refundedCents)}）` : '';
-    normContainer.appendChild(
-      el('div', { className: 'card card-sm row-between text-xs', style: 'padding:8px 12px;' },
-        el('span', { className: 'truncate' },
-          `${n.date.slice(0, 10)} · ${n.merchant}${refundBadge} `,
-          el('span', { className: 'text-muted' }, `· ${n.category}`)
-        ),
-        el('span', { className: 'font-medium tabular-nums', style: 'flex-shrink:0;' }, formatMoney(n.amountCents))
-      )
-    );
-  });
-  if (stagingResult.normals.length > 30) {
-    normContainer.appendChild(
-      el('button', {
-        type: 'button',
-        className: 'text-2xs text-sub',
-        style: 'padding:6px; text-decoration:underline dotted;',
-        onClick: () => { stagingShowAllNormals = !stagingShowAllNormals; renderImportStaging(); }
-      }, stagingShowAllNormals ? '收起列表' : `显示全部 ${stagingResult.normals.length} 笔消费`)
-    );
+            className: 'text-2xs text-sub',
+            style: 'padding:6px; text-decoration:underline dotted;',
+            onClick: () => { stagingShowAllHighlights = !stagingShowAllHighlights; renderImportStaging(); }
+          }, stagingShowAllHighlights ? '收起排除项列表' : `展开查看全部 ${stagingResult.highlights.length} 笔去重/非消费项`)
+        );
+      }
+    }
   }
 }
 
@@ -3881,17 +4293,25 @@ function validateBackupObject(parsed) {
   return { ok: true };
 }
 
+function triggerDownloadJSON(fileName, jsonText) {
+  if (typeof window !== 'undefined' && window.GhostAndroid && typeof window.GhostAndroid.saveBackupFile === 'function') {
+    window.GhostAndroid.saveBackupFile(fileName, jsonText);
+    return;
+  }
+  const blob = new Blob([jsonText], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function exportBackupJSON() {
   const payload = structuredClone(state);
   payload.exportedAt = getNowLocalISO();
   payload.schemaVersion = SCHEMA_VERSION;
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `ghost-ledger-backup-${getTodayISO()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerDownloadJSON(`ghost-ledger-backup-${getTodayISO()}.json`, JSON.stringify(payload, null, 2));
   showToast('已导出明文 JSON 备份（含敏感账目，请妥善保管）');
 }
 
@@ -3938,13 +4358,7 @@ async function exportEncryptedBackupJSON() {
     iv: bytesToBase64(iv),
     cipher: bytesToBase64(new Uint8Array(cipherBuf))
   };
-  const blob = new Blob([JSON.stringify(wrapper, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `ghost-ledger-encrypted-${getTodayISO()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  triggerDownloadJSON(`ghost-ledger-encrypted-${getTodayISO()}.json`, JSON.stringify(wrapper, null, 2));
   showToast('已导出 AES-GCM 加密备份 ✓');
 }
 
@@ -4030,18 +4444,49 @@ function importBackupJSON(e) {
 
 // ==================== MODALS (PLAN, TRANSFER, PAY BILL, RECONCILE, EDIT ACCOUNT, EDIT TX) ====================
 function openPlanModal() {
-  const bInp = el('input', { id: 'mBase', type: 'number', min: '0', step: '0.01', value: String(state.baselineIncome), className: 'input-box font-semibold tabular-nums' });
-  const sInp = el('input', { id: 'mSave', type: 'number', min: '0', step: '0.01', value: String(state.savingsGoal), className: 'input-box font-semibold tabular-nums', style: 'color:var(--accent-sage);' });
+  let pickedMode = state.cycleMode || 'month';
+  const capInp = el('input', { id: 'mCap', type: 'number', min: '0', step: '1', placeholder: '0 或留空表示不设上限', value: state.spendingCap > 0 ? String(state.spendingCap) : '', className: 'input-box font-semibold tabular-nums', style: 'color:var(--accent-sage);' });
+  const payInp = el('input', { id: 'mPay', type: 'number', min: '1', max: '31', value: String(state.payday || 15), className: 'input-box font-semibold tabular-nums' });
+  const billInp = el('input', { id: 'mBill', type: 'number', min: '1', max: '31', value: String(state.billingDay || 1), className: 'input-box font-semibold tabular-nums' });
+
+  const modeBtnsWrap = el('div', { className: 'row-wrap', style: 'gap:6px;' });
+  const modes = [
+    { id: 'month', label: '本月（1号起）' },
+    { id: 'payday', label: '发薪日起' },
+    { id: 'billing', label: '信用卡账单日起' }
+  ];
+  const renderModeBtns = () => {
+    clearChildren(modeBtnsWrap);
+    modes.forEach(m => {
+      const on = pickedMode === m.id;
+      modeBtnsWrap.appendChild(el('button', {
+        type: 'button',
+        className: 'pill-btn btn-tactile',
+        style: {
+          backgroundColor: on ? 'var(--accent-lavender-soft)' : 'var(--bg-subtle)',
+          borderColor: on ? 'var(--accent-lavender)' : 'var(--border-hairline)',
+          color: on ? 'var(--accent-lavender)' : 'var(--text-sub)'
+        },
+        onClick: () => { pickedMode = m.id; renderModeBtns(); }
+      }, m.label));
+    });
+  };
+  renderModeBtns();
+
   openModalWithNodes([
     el('div', { className: 'row-between' },
-      el('span', { className: 'text-sm font-semibold' }, '本月基线 & 存钱目标'),
+      el('span', { className: 'text-sm font-semibold' }, '记账周期 & 可选花销上限'),
       el('button', { type: 'button', className: 'text-xs text-muted', onClick: closeModal }, '✕')
     ),
     el('div', { className: 'stack-sm text-xs' },
-      el('label', { className: 'text-sub' }, '本月实际到账基线（元）'),
-      bInp,
-      el('label', { style: 'color:var(--accent-sage);' }, '每月计划存下（元）'),
-      sInp
+      el('label', { className: 'text-sub' }, '首页统计周期'),
+      modeBtnsWrap,
+      el('label', { style: 'color:var(--accent-sage); margin-top:4px;' }, '本期花销上限（元，可选，填 0 不设）'),
+      capInp,
+      el('div', { className: 'grid-2-fixed' },
+        el('div', { className: 'stack-sm', style: 'gap:4px;' }, el('label', { className: 'text-sub' }, '每月发薪日(号)'), payInp),
+        el('div', { className: 'stack-sm', style: 'gap:4px;' }, el('label', { className: 'text-sub' }, '信用卡账单日(号)'), billInp)
+      )
     ),
     el('div', { className: 'row-center', style: 'justify-content:flex-end;' },
       el('button', { type: 'button', className: 'btn-ghost', onClick: closeModal }, '取消'),
@@ -4049,17 +4494,22 @@ function openPlanModal() {
         type: 'button',
         className: 'btn-primary btn-tactile',
         onClick: () => {
-          const bc = parseDecimalToCentsStrict(bInp.value, false);
-          const sc = parseDecimalToCentsStrict(sInp.value, false);
-          if (bc.cents === null || sc.cents === null) { showToast('请输入有效金额（最多两位小数）'); return; }
+          const capRaw = capInp.value.trim() || '0';
+          const cc = parseDecimalToCentsStrict(capRaw, false);
+          const p = parseInt(payInp.value, 10);
+          const b = parseInt(billInp.value, 10);
+          if (cc.cents === null || cc.cents < 0) { showToast('请输入有效上限金额'); return; }
           if (commitMutation(s => {
-            s.budgetConfigured = bc.cents > 0;
-            if (bc.cents > 0) { s.baselineIncomeCents = bc.cents; s.baselineIncome = centsToYuan(bc.cents); }
-            s.savingsGoalCents = sc.cents; s.savingsGoal = centsToYuan(sc.cents);
+            s.cycleMode = pickedMode;
+            s.spendingCapCents = cc.cents;
+            s.spendingCap = centsToYuan(cc.cents);
+            s.budgetConfigured = cc.cents > 0;
+            if (p >= 1 && p <= 31) s.payday = p;
+            if (b >= 1 && b <= 31) s.billingDay = b;
           })) {
             renderAll();
             closeModal();
-            showToast('安心额度计划已更新 ✓');
+            showToast('周期与花销上限已更新 ✓');
           }
         }
       }, '保存')
@@ -4496,6 +4946,8 @@ function renderNav() {
   document.getElementById('navSyncDot')?.classList.toggle('hidden', !hasPending);
 }
 
+let returnGreetingShown = false;
+
 function renderHome() {
   const m = getMetrics();
   const { skin, badge } = resolveActiveGhostSkin();
@@ -4504,46 +4956,112 @@ function renderHome() {
   ghostWrap.appendChild(createGhostSVGElement(skin, 134));
   document.getElementById('ghostBadgeLabel').textContent = badge;
 
-  const titleEl = document.getElementById('homeDisposableTitle');
-  if (state.budgetConfigured === false) {
-    if (titleEl) titleEl.textContent = '本月已记录支出（点击数字可设月预算）';
-    document.getElementById('homeDisposable').textContent = formatMoney(m.spentTotalCents);
-  } else {
-    if (titleEl) titleEl.textContent = '本月真实可支配（按已记录估算 · 已锁存钱目标）';
-    document.getElementById('homeDisposable').textContent = formatMoney(m.disposableCents, { trimZeroCents: Math.abs(m.disposableCents) % 100 === 0 });
-  }
+  // Cycle Switcher Pills
+  const activeCycleMode = state.cycleMode || 'month';
+  document.querySelectorAll('.cycle-pill[data-cycle]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-cycle') === activeCycleMode);
+  });
 
-  document.getElementById('homeSavingsMini').textContent = formatMoney(state.savingsGoalCents, { trimZeroCents: true });
+  // Hero: Current Cycle Spent (never fake inflated disposable!)
+  const titleEl = document.getElementById('homeCycleTitle');
+  if (titleEl) {
+    titleEl.textContent = m.cycle.title + (state.includeFixedInHero && m.unpaidFixedReserveCents > 0 ? '（含待付固定刚需）' : '');
+  }
+  document.getElementById('homeDisposable').textContent = formatMoney(m.heroSpentCents);
+
+  const rangeEl = document.getElementById('homeCycleRange');
+  if (rangeEl) rangeEl.textContent = `${m.cycle.rangeLabel} · ${m.cycleCount} 笔`;
   document.getElementById('homePaydayCountdown').textContent = m.isPaydayToday ? '🎉 今天是发薪日！' : `距发薪日 ${m.daysToPayday} 天`;
 
-  // Bill coverage date hint
+  const capMini = document.getElementById('homeCapMiniLabel');
+  if (capMini) {
+    capMini.textContent = m.capCents > 0 ? `上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '设花销上限';
+  }
+
+  // Fixed Bills Clarity Toggle Pill
+  const fixedWrap = document.getElementById('homeFixedToggleWrap');
+  const fixedBtn = document.getElementById('homeFixedToggleBtn');
+  if (fixedWrap && fixedBtn) {
+    if (state.fixedBills.length > 0) {
+      fixedWrap.classList.remove('hidden');
+      if (m.unpaidFixedReserveCents <= 0) {
+        fixedBtn.textContent = `固定刚需已入账 ✓（${formatMoney(m.fixedTotalCents, { trimZeroCents: true })}）`;
+        fixedBtn.style.borderColor = 'var(--accent-sage)';
+        fixedBtn.style.color = 'var(--accent-sage)';
+      } else if (state.includeFixedInHero) {
+        fixedBtn.textContent = `已含固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 点此只看日常`;
+        fixedBtn.style.borderColor = 'var(--accent-lavender)';
+        fixedBtn.style.color = 'var(--accent-lavender)';
+      } else {
+        fixedBtn.textContent = `另计固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 点此计入`;
+        fixedBtn.style.borderColor = 'var(--border-hairline)';
+        fixedBtn.style.color = 'var(--text-sub)';
+      }
+    } else {
+      fixedWrap.classList.add('hidden');
+    }
+  }
+
+  // Optional Spending Cap Slim Progress Bar
+  const capWrap = document.getElementById('homeCapProgressWrap');
+  if (capWrap) {
+    if (m.capCents > 0) {
+      capWrap.classList.remove('hidden');
+      const pct = Math.min(100, Math.round((m.heroSpentCents / m.capCents) * 100));
+      const over = m.heroSpentCents > m.capCents;
+      const capBar = document.getElementById('homeCapBar');
+      if (capBar) {
+        capBar.style.width = Math.max(4, pct) + '%';
+        capBar.style.backgroundColor = over ? 'var(--accent-warm)' : (pct >= 85 ? 'var(--accent-amber)' : 'var(--accent-sage)');
+      }
+      const capHint = document.getElementById('homeCapHint');
+      if (capHint) {
+        capHint.textContent = over
+          ? `已超出上限 ${formatMoney(m.heroSpentCents - m.capCents)}（${pct}%）`
+          : `已用 ${pct}% · 距上限还剩 ${formatMoney(m.remainingCapCents)}`;
+      }
+    } else {
+      capWrap.classList.add('hidden');
+    }
+  }
+
+  // Bill coverage / auto-capture hint
   const covEl = document.getElementById('homeCoverageHint');
   if (covEl) {
     const importedDates = state.transactions.filter(t => t.source === 'import').map(t => (t.date || '').slice(0, 10)).filter(Boolean).sort();
+    const autoCount = state.transactions.filter(t => t.source === 'auto').length;
     if (importedDates.length > 0) {
-      covEl.textContent = `最近导账单覆盖至 ${importedDates[importedDates.length - 1]}`;
+      covEl.textContent = `最近导账单覆盖至 ${importedDates[importedDates.length - 1]}` + (autoCount > 0 ? ` · 自动抓账 ${autoCount} 笔` : '');
+    } else if (autoCount > 0) {
+      covEl.textContent = `已自动抓账 ${autoCount} 笔 · 月底可丢主力账单兜底去重`;
     } else if (state.transactions.length > 0) {
-      covEl.textContent = '当前仅含随手记，漏记消费可随时去「账单箱」补齐';
+      covEl.textContent = '漏记几天没关系，连记几笔或月底导账单补齐';
     } else {
       covEl.textContent = '';
     }
   }
 
   const defAcc = state.accounts.find(a => a.id === state.defaultAccountId && !a.archived);
-  document.getElementById('quickInput').placeholder = `默认 ${getAccLabel(defAcc)}，如：2杯拿铁 39元`;
+  document.getElementById('quickInput').placeholder = `默认 ${getAccLabel(defAcc)}，可连记：地铁6 午饭28`;
 
-  document.getElementById('todaySafeLabel').textContent = `${formatMoney(m.dailySafeCents, { trimZeroCents: true })} / 天`;
+  // Module 1: Today's Spend
+  document.getElementById('todaySafeLabel').textContent = `${m.todayCount} 笔`;
   document.getElementById('todaySpentVal').textContent = formatMoney(m.todaySpentCents);
-  const pct = m.dailySafeCents > 0 ? Math.min(100, (m.todaySpentCents / m.dailySafeCents) * 100) : (m.todaySpentCents > 0 ? 100 : 4);
   const bar = document.getElementById('todayPaceBar');
-  bar.style.width = Math.max(4, pct) + '%';
-  bar.style.backgroundColor = m.todaySpentCents > m.dailySafeCents ? 'var(--accent-warm)' : 'var(--accent-sage)';
-  document.getElementById('todayStatusHint').textContent = state.budgetConfigured === false
-    ? '暂未设预算上限'
-    : (m.todaySpentCents > m.dailySafeCents
-        ? `超今日上限 ${formatMoney(m.todaySpentCents - m.dailySafeCents)}`
-        : `今日还剩 ${formatMoney(Math.max(0, m.dailySafeCents - m.todaySpentCents))}`);
+  if (m.capCents > 0 && m.dailySafeCents > 0) {
+    const pct = Math.min(100, (m.todaySpentCents / m.dailySafeCents) * 100);
+    bar.style.width = Math.max(4, pct) + '%';
+    bar.style.backgroundColor = m.todaySpentCents > m.dailySafeCents ? 'var(--accent-warm)' : 'var(--accent-sage)';
+    document.getElementById('todayStatusHint').textContent = m.todaySpentCents > m.dailySafeCents
+      ? `今日偏高（参考 ${formatMoney(m.dailySafeCents, { trimZeroCents: true })}/天）`
+      : `参考 ${formatMoney(m.dailySafeCents, { trimZeroCents: true })}/天`;
+  } else {
+    bar.style.width = m.todaySpentCents > 0 ? '36%' : '4%';
+    bar.style.backgroundColor = 'var(--accent-sage)';
+    document.getElementById('todayStatusHint').textContent = m.todaySpentCents > 0 ? '今天已记清' : '今天还没花钱';
+  }
 
+  // Latest Entry
   const latest = state.transactions[0];
   const latestBox = document.getElementById('latestTxBox');
   clearChildren(latestBox);
@@ -4555,10 +5073,11 @@ function renderHome() {
           el('span', { className: 'tabular-nums' }, formatMoney(txCents(latest)))
         )
       );
-      latestBox.appendChild(el('div', { className: 'text-2xs text-muted' }, '内部流转 · 不计消费'));
+      latestBox.appendChild(el('div', { className: 'text-2xs text-muted' }, `${latest.source === 'auto' ? '⚡自动识别 · ' : ''}内部互转 · 不计消费`));
     } else {
       const acc = state.accounts.find(a => a.id === latest.accountId);
-      const f = FEELINGS.find(x => x.id === latest.feeling) || FEELINGS[0];
+      const normFeel = normalizeFeeling(latest.feeling);
+      const f = FEELINGS.find(x => x.id === normFeel) || FEELINGS[0];
       latestBox.appendChild(
         el('div', { className: 'row-between text-sm font-medium' },
           el('span', { className: 'truncate' }, latest.merchant),
@@ -4567,15 +5086,19 @@ function renderHome() {
       );
       latestBox.appendChild(
         el('div', { className: 'text-2xs text-muted' },
-          `${getAccLabel(acc)} · `,
-          el('span', { style: `color:${f.color}` }, f.label)
+          `${latest.source === 'auto' ? '⚡' : ''}${getAccLabel(acc)}`,
+          normFeel !== 'neutral' ? el('span', { style: `color:${f.color}; margin-left:5px;` }, `· ${f.label}`) : null
         )
       );
     }
   } else {
-    latestBox.appendChild(el('div', { className: 'text-xs text-muted' }, '还没有记录，记一笔或去账单箱导入吧'));
+    latestBox.appendChild(el('div', { className: 'text-xs text-muted' }, '还没有记录，下方说一句或去账单箱导入吧'));
   }
 
+  // Module 2: Home Single-Card 7-Day Reflection (surfaces 1 eligible item gently on Home!)
+  renderHomeReflectionCard();
+
+  // Module 3: Upcoming Due Reminder
   const remCard = document.getElementById('upcomingReminderCard');
   if (m.upcoming) {
     remCard.classList.remove('hidden');
@@ -4595,6 +5118,17 @@ function renderHome() {
   } else {
     remCard.classList.add('hidden');
   }
+
+  // Gentle guilt-free greeting if user returns after >= 3 days gap
+  if (!returnGreetingShown && state.transactions.length > 0 && currentTab === 'home') {
+    const latestDay = (state.transactions[0]?.date || '').slice(0, 10);
+    if (latestDay && diffCalendarDays(latestDay, getTodayISO()) >= 3) {
+      returnGreetingShown = true;
+      setTimeout(() => showGhostBubble('这几天忙坏了吧，没记也没关系，有空丢份账单进来就行'), 450);
+    }
+  }
+
+  renderAndroidCaptureUI();
 }
 
 // ==================== LEDGER, SEARCH, PAGINATION & UNDOABLE DELETE ====================
@@ -4934,58 +5468,240 @@ function switchReportMode(mode) {
   renderReports();
 }
 
+let pendingDustReasonTxId = null;
+
 function setReflection(txId, val) {
-  let targetCat = null;
   if (!commitMutation(s => {
     const t = s.transactions.find(x => x.id === txId);
     if (!t) return;
     t.reflection = val;
-    targetCat = normalizeCategory(t.category);
+    if (val !== 'dust') t.dustReason = null;
   })) return;
 
   if (val === 'worth') {
-    pendingGuardPrompt = null;
-    showToast('✨ 已记录：一周后依然觉得很值');
+    pendingDustReasonTxId = null;
+    showToast('✨ 已记入「真香」图谱');
   } else if (val === 'ok') {
-    pendingGuardPrompt = null;
-    showToast('已记录：使用频率一般');
+    pendingDustReasonTxId = null;
+    showToast('已记录：表现一般');
   } else {
-    pendingGuardPrompt = { category: targetCat };
-    showToast('已记录为有点吃灰');
+    pendingDustReasonTxId = txId;
+    showToast('已记为踩雷，可顺手选个原因（也可直接跳过）');
   }
+  renderHome();
   renderReports();
   renderLedger();
 }
 
-function enableCategoryGuard(cat) {
-  const normCat = normalizeCategory(cat);
-  const thCents = state.guardThresholdCents || 15000;
-  if (commitMutation(s => {
-    if (!s.learnedRules.guardCategories.some(g => normalizeCategory(g.category) === normCat)) {
-      s.learnedRules.guardCategories.push({ category: normCat, threshold: centsToYuan(thCents) });
-    }
-  })) {
-    pendingGuardPrompt = null;
-    renderReports();
-    renderMemoryChips();
-    showToast(`已开启：「${normCat}」满 ${formatMoney(thCents, { trimZeroCents: true })} 时轻提醒`);
+function setDustReason(txId, reason) {
+  if (reason) {
+    if (!commitMutation(s => {
+      const t = s.transactions.find(x => x.id === txId);
+      if (t) t.dustReason = reason;
+    })) return;
+    showToast(`已记下踩雷原因：「${reason}」`);
   }
+  pendingDustReasonTxId = null;
+  renderHome();
+  renderReports();
+  renderLedger();
 }
 
 function isTxEligibleFor7DayReflection(t, todayISO, thCents) {
   if (!t || t.kind !== 'expense') return false;
-  if (t.feeling === 'essential') return false;
-  if (txCents(t) < thCents) return false;
+  const normFeel = normalizeFeeling(t.feeling);
+  if (normFeel === 'essential') return false;
+  // Tagged 'try' (试试看) ALWAYS enters 7-day reflection even if below threshold!
+  if (normFeel !== 'try' && txCents(t) < thCents) return false;
   if (t.reflection) return false;
   if (skippedReflectionIds.has(t.id)) return false;
   const txDay = (t.date || '').slice(0, 10);
   if (!txDay) return false;
   const elapsed = diffCalendarDays(txDay, todayISO);
-  // P1 #14: Strictly require at least 7 local calendar days elapsed! (Day 0..6 NEVER appear!)
-  // Also cap imported historical backfills to 90 days so importing a full year doesn't interrogate ancient receipts.
+  // Strictly require at least 7 local calendar days elapsed! (Day 0..6 NEVER appear!)
   if (elapsed < 7) return false;
   if (t.source === 'import' && elapsed > 90) return false;
   return true;
+}
+
+function buildReflectionPromptNode(pendingRef, todayISO, isHomeCompact = false) {
+  // Optional 1-tap dust reason strip right after user tapped '踩雷吃灰'
+  if (pendingDustReasonTxId) {
+    const dustTx = state.transactions.find(x => x.id === pendingDustReasonTxId);
+    if (dustTx) {
+      return el('div', { className: 'stack-sm text-xs' },
+        el('div', { className: 'row-between' },
+          el('span', { className: 'font-semibold', style: 'color:var(--accent-warm);' }, `「${dustTx.merchant}」踩雷原因（可选）`),
+          el('button', { type: 'button', className: 'text-2xs text-muted', style: 'padding:2px 6px;', onClick: () => setDustReason(dustTx.id, null) }, '直接完成')
+        ),
+        el('div', { className: 'row-wrap', style: 'gap:6px;' },
+          DUST_REASONS.map(r => el('button', {
+            type: 'button',
+            className: 'dust-reason-chip btn-tactile',
+            onClick: () => setDustReason(dustTx.id, r)
+          }, r))
+        )
+      );
+    }
+    pendingDustReasonTxId = null;
+  }
+
+  if (!pendingRef) return null;
+  const daysAgo = diffCalendarDays((pendingRef.date || '').slice(0, 10), todayISO);
+  const normFeel = normalizeFeeling(pendingRef.feeling);
+  const oldFeel = FEELINGS.find(f => f.id === normFeel)?.label || '普通记录';
+  const feelHint = normFeel !== 'neutral' ? `（当时标了「${oldFeel}」）` : '';
+
+  return el('div', { className: isHomeCompact ? 'stack-sm text-xs' : 'subtle-row stack-sm text-xs' },
+    isHomeCompact
+      ? el('div', { className: 'row-between' },
+          el('span', { className: 'text-2xs font-semibold', style: 'color:var(--accent-lavender);' }, `👻 7 天后轻轻问一句`),
+          el('button', {
+            type: 'button',
+            className: 'text-2xs text-muted',
+            style: 'padding:2px 6px;',
+            onClick: () => { skippedReflectionIds.add(pendingRef.id); renderHome(); renderReports(); }
+          }, '先跳过')
+        )
+      : null,
+    el('div', { style: 'line-height:1.55;' },
+      `${daysAgo} 天前那笔 `,
+      el('strong', null, `「${pendingRef.merchant} · ${formatMoney(txCents(pendingRef))}」`),
+      `${feelHint}，现在回头看觉得值吗？`
+    ),
+    el('div', { className: 'row-wrap', style: 'gap:6px;' },
+      el('button', {
+        type: 'button',
+        className: 'btn-tactile',
+        style: 'flex:1; min-width:66px; padding:8px 6px; border-radius:12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); font-weight:600;',
+        onClick: () => setReflection(pendingRef.id, 'worth')
+      }, '真值'),
+      el('button', {
+        type: 'button',
+        className: 'btn-tactile',
+        style: 'flex:1; min-width:66px; padding:8px 6px; border-radius:12px; background-color:var(--bg-card); color:var(--text-sub); border:1px solid var(--border-hairline);',
+        onClick: () => setReflection(pendingRef.id, 'ok')
+      }, '一般'),
+      el('button', {
+        type: 'button',
+        className: 'btn-tactile',
+        style: 'flex:1; min-width:74px; padding:8px 6px; border-radius:12px; background-color:var(--accent-warm-soft); color:var(--accent-warm); font-weight:600;',
+        onClick: () => setReflection(pendingRef.id, 'dust')
+      }, '踩雷吃灰'),
+      !isHomeCompact ? el('button', {
+        type: 'button',
+        className: 'text-2xs text-muted',
+        style: 'padding:6px 8px;',
+        onClick: () => { skippedReflectionIds.add(pendingRef.id); renderHome(); renderReports(); }
+      }, '先跳过') : null
+    )
+  );
+}
+
+function renderHomeReflectionCard() {
+  const card = document.getElementById('homeReflectionCard');
+  if (!card) return;
+  clearChildren(card);
+  const todayISO = getTodayISO();
+  const thCents = state.guardThresholdCents || 15000;
+  const pendingRef = pendingDustReasonTxId
+    ? null
+    : state.transactions.find(t => isTxEligibleFor7DayReflection(t, todayISO, thCents));
+
+  const node = buildReflectionPromptNode(pendingRef, todayISO, true);
+  if (node) {
+    card.classList.remove('hidden');
+    card.appendChild(node);
+  } else {
+    card.classList.add('hidden');
+  }
+}
+
+function renderReflectionAtlas() {
+  const box = document.getElementById('reflectionAtlasBody');
+  const badge = document.getElementById('atlasSummaryBadge');
+  if (!box) return;
+  clearChildren(box);
+
+  const reviewed = state.transactions.filter(t => t.kind === 'expense' && t.reflection);
+  if (reviewed.length === 0) {
+    if (badge) badge.textContent = '回看 1 笔后自动生成';
+    box.appendChild(el('div', { className: 'text-xs text-muted', style: 'line-height:1.6;' },
+      '消费满 7 天后在首页顺手点一下「真值 / 踩雷吃灰」，这里会帮你统计你在哪些品类最容易买回家吃灰、哪些花得最稳。'
+    ));
+    return;
+  }
+
+  const worthList = reviewed.filter(t => t.reflection === 'worth');
+  const dustList = reviewed.filter(t => t.reflection === 'dust');
+  const dustTotalCents = dustList.reduce((s, t) => s + txCents(t), 0);
+  if (badge) badge.textContent = `已回看 ${reviewed.length} 笔 · 真值 ${worthList.length} / 踩雷 ${dustList.length}`;
+
+  // Group dust by category + top reason
+  const dustByCat = new Map();
+  dustList.forEach(t => {
+    const c = normalizeCategory(t.category);
+    const cur = dustByCat.get(c) || { count: 0, cents: 0, reasons: {}, items: [] };
+    cur.count++;
+    cur.cents += txCents(t);
+    if (t.dustReason) cur.reasons[t.dustReason] = (cur.reasons[t.dustReason] || 0) + 1;
+    cur.items.push(t);
+    dustByCat.set(c, cur);
+  });
+
+  // Group worth by category
+  const worthByCat = new Map();
+  worthList.forEach(t => {
+    const c = normalizeCategory(t.category);
+    const cur = worthByCat.get(c) || { count: 0, cents: 0 };
+    cur.count++;
+    cur.cents += txCents(t);
+    worthByCat.set(c, cur);
+  });
+
+  if (dustList.length > 0) {
+    const sortedDust = Array.from(dustByCat.entries()).sort((a, b) => b[1].count - a[1].count || b[1].cents - a[1].cents);
+    const dustCard = el('div', { className: 'subtle-row stack-sm text-xs', style: 'background-color:var(--accent-warm-soft); border-color:color-mix(in srgb, var(--accent-warm) 35%, transparent);' },
+      el('div', { className: 'row-between' },
+        el('span', { className: 'font-semibold', style: 'color:var(--accent-warm);' }, `容易踩雷吃灰（累计 ${dustList.length} 笔 · ${formatMoney(dustTotalCents)}）`),
+        el('span', { className: 'text-2xs text-muted' }, '下次下单前心里有数')
+      )
+    );
+    sortedDust.forEach(([cat, info]) => {
+      const topReasons = Object.entries(info.reasons).sort((a, b) => b[1] - a[1]).map(x => `${x[0]}×${x[1]}`).join(' / ');
+      dustCard.appendChild(
+        el('div', { className: 'row-between', style: 'padding:4px 0;' },
+          el('div', { style: 'min-width:0;' },
+            el('span', { className: 'font-medium' }, `${cat} `),
+            el('span', { className: 'text-2xs text-sub' }, `踩雷 ${info.count} 次` + (topReasons ? ` · ${topReasons}` : ''))
+          ),
+          el('span', { className: 'font-semibold tabular-nums', style: 'color:var(--accent-warm); flex-shrink:0;' }, formatMoney(info.cents))
+        )
+      );
+    });
+    box.appendChild(dustCard);
+  }
+
+  if (worthList.length > 0) {
+    const sortedWorth = Array.from(worthByCat.entries()).sort((a, b) => b[1].count - a[1].count || b[1].cents - a[1].cents);
+    const worthCard = el('div', { className: 'subtle-row stack-sm text-xs', style: 'background-color:var(--accent-sage-soft); border-color:color-mix(in srgb, var(--accent-sage) 35%, transparent);' },
+      el('div', { className: 'row-between' },
+        el('span', { className: 'font-semibold', style: 'color:var(--accent-sage);' }, `买完依然觉得真值（${worthList.length} 笔）`),
+        el('span', { className: 'text-2xs text-muted' }, '花得最稳的方向')
+      )
+    );
+    sortedWorth.slice(0, 4).forEach(([cat, info]) => {
+      const catTotalReviewed = reviewed.filter(t => normalizeCategory(t.category) === cat).length;
+      const rate = Math.round((info.count / Math.max(1, catTotalReviewed)) * 100);
+      worthCard.appendChild(
+        el('div', { className: 'row-between', style: 'padding:4px 0;' },
+          el('span', null, `${cat} `, el('span', { className: 'text-2xs text-sub' }, `${info.count} 笔 · 真香率 ${rate}%`)),
+          el('span', { className: 'font-semibold tabular-nums', style: 'color:var(--accent-sage); flex-shrink:0;' }, formatMoney(info.cents))
+        )
+      );
+    });
+    box.appendChild(worthCard);
+  }
 }
 
 function renderReports() {
@@ -4997,102 +5713,48 @@ function renderReports() {
   bY.style.color = reportMode === 'year' ? 'var(--accent-lavender)' : 'var(--text-sub)';
 
   renderCategoryPie();
+  renderReflectionAtlas();
 
   const todayISO = getTodayISO();
   const thCents = state.guardThresholdCents || 15000;
   const refBody = document.getElementById('reflectionBody');
   clearChildren(refBody);
 
-  if (pendingGuardPrompt) {
+  const pendingRef = pendingDustReasonTxId
+    ? null
+    : state.transactions.find(t => isTxEligibleFor7DayReflection(t, todayISO, thCents));
+  const waitingUnder7Count = state.transactions.filter(t => {
+    if (!t || t.kind !== 'expense' || normalizeFeeling(t.feeling) === 'essential' || t.reflection) return false;
+    if (normalizeFeeling(t.feeling) !== 'try' && txCents(t) < thCents) return false;
+    const elapsed = diffCalendarDays((t.date || '').slice(0, 10), todayISO);
+    return elapsed >= 0 && elapsed < 7;
+  }).length;
+
+  const promptNode = buildReflectionPromptNode(pendingRef, todayISO, false);
+  if (promptNode) {
+    refBody.appendChild(promptNode);
+  } else {
+    const reviewed = state.transactions.filter(t => t.kind === 'expense' && t.reflection);
+    const worthCnt = reviewed.filter(t => t.reflection === 'worth').length;
+    const dustCents = reviewed.filter(t => t.reflection === 'dust').reduce((s, t) => s + txCents(t), 0);
+    const msg = reviewed.length > 0
+      ? `已回看 ${reviewed.length} 笔，其中 ${worthCnt} 笔依然真值（踩雷吃灰 ${formatMoney(dustCents)}）`
+      : (waitingUnder7Count > 0
+          ? `有 ${waitingUnder7Count} 笔新近消费未满 7 天，满一周后再来轻轻问你`
+          : `满 7 天且 ≥${formatMoney(thCents, { trimZeroCents: true })}（或标了「试试看」）的消费都已回看完毕 ✓`);
     refBody.appendChild(
-      el('div', { className: 'subtle-row stack-sm text-xs', style: 'background-color:var(--accent-amber-soft); border-color:var(--accent-amber);' },
-        el('div', null, `下次记「${pendingGuardPrompt.category}」超过阈值 ${formatMoney(thCents, { trimZeroCents: true })} 时，让小幽灵轻轻提醒你一下吗？`),
-        el('div', { className: 'row-center' },
-          el('button', {
-            type: 'button',
-            className: 'btn-primary btn-tactile',
-            style: 'padding:6px 12px; font-size:12px; background-color:var(--accent-amber);',
-            onClick: () => enableCategoryGuard(pendingGuardPrompt.category)
-          }, '好的，开启'),
-          el('button', {
-            type: 'button',
-            className: 'text-xs text-sub',
-            style: 'padding:6px 10px;',
-            onClick: () => { pendingGuardPrompt = null; renderReports(); }
-          }, '不用了')
-        )
+      el('div', { className: 'row-between text-xs text-sub' },
+        el('span', null, msg),
+        el('button', {
+          type: 'button',
+          style: 'color:var(--accent-lavender); text-decoration:underline dotted; flex-shrink:0; padding:4px;',
+          onClick: () => switchTab('settings')
+        }, '改阈值')
       )
     );
-  } else {
-    // Select at most ONE eligible >=7-day transaction at a time!
-    const pendingRef = state.transactions.find(t => isTxEligibleFor7DayReflection(t, todayISO, thCents));
-    const waitingUnder7Count = state.transactions.filter(t => {
-      if (!t || t.kind !== 'expense' || t.feeling === 'essential' || txCents(t) < thCents || t.reflection) return false;
-      const elapsed = diffCalendarDays((t.date || '').slice(0, 10), todayISO);
-      return elapsed >= 0 && elapsed < 7;
-    }).length;
-
-    if (pendingRef) {
-      const daysAgo = diffCalendarDays((pendingRef.date || '').slice(0, 10), todayISO);
-      const oldFeel = FEELINGS.find(f => f.id === pendingRef.feeling)?.label || '客观记录';
-      refBody.appendChild(
-        el('div', { className: 'subtle-row stack-sm text-xs' },
-          el('div', null,
-            `${daysAgo} 天前那笔 `,
-            el('strong', null, `「${pendingRef.merchant} · ${formatMoney(txCents(pendingRef))}」`),
-            `（当时体感：${oldFeel}），现在回头看觉得值吗？`
-          ),
-          el('div', { className: 'row-wrap' },
-            el('button', {
-              type: 'button',
-              className: 'btn-tactile',
-              style: 'flex:1; min-width:72px; padding:8px; border-radius:12px; background-color:var(--accent-sage-soft); color:var(--accent-sage); font-weight:500;',
-              onClick: () => setReflection(pendingRef.id, 'worth')
-            }, '常用/超值'),
-            el('button', {
-              type: 'button',
-              className: 'btn-tactile',
-              style: 'flex:1; min-width:72px; padding:8px; border-radius:12px; background-color:var(--bg-card); color:var(--text-sub); border:1px solid var(--border-hairline);',
-              onClick: () => setReflection(pendingRef.id, 'ok')
-            }, '偶尔/一般'),
-            el('button', {
-              type: 'button',
-              className: 'btn-tactile',
-              style: 'flex:1; min-width:72px; padding:8px; border-radius:12px; background-color:var(--accent-warm-soft); color:var(--accent-warm); font-weight:500;',
-              onClick: () => setReflection(pendingRef.id, 'dust')
-            }, '有点吃灰'),
-            el('button', {
-              type: 'button',
-              className: 'text-2xs text-muted',
-              style: 'padding:6px 8px;',
-              onClick: () => { skippedReflectionIds.add(pendingRef.id); renderReports(); }
-            }, '先跳过')
-          )
-        )
-      );
-    } else {
-      const reviewed = state.transactions.filter(t => t.kind === 'expense' && t.reflection);
-      const worthCnt = reviewed.filter(t => t.reflection === 'worth').length;
-      const dustCents = reviewed.filter(t => t.reflection === 'dust').reduce((s, t) => s + txCents(t), 0);
-      const msg = reviewed.length > 0
-        ? `已回看 ${reviewed.length} 笔，其中 ${worthCnt} 笔依然超值（吃灰合计 ${formatMoney(dustCents)}）`
-        : (waitingUnder7Count > 0
-            ? `有 ${waitingUnder7Count} 笔新近消费未满 7 天，满一周后再来轻轻问你`
-            : `近期满 7 天且 ≥${formatMoney(thCents, { trimZeroCents: true })} 的非刚需已全部回看完毕 ✓`);
-      refBody.appendChild(
-        el('div', { className: 'row-between text-xs text-sub' },
-          el('span', null, msg),
-          el('button', {
-            type: 'button',
-            style: 'color:var(--accent-lavender); text-decoration:underline dotted; flex-shrink:0; padding:4px;',
-            onClick: () => switchTab('settings')
-          }, '改总阈值')
-        )
-      );
-    }
   }
 
-  // Monthly Summary & Monthly Emotion Bars (STRICTLY SCOPED TO CURRENT MONTH + EXACT INTEGER CENTS!)
+  // Monthly Summary & Monthly Tag Bars (STRICTLY SCOPED TO CURRENT MONTH + EXACT INTEGER CENTS!)
   const m = getMetrics();
   const nowMonthPrefix = todayISO.slice(0, 7);
   const monthExpenses = state.transactions.filter(t => t.kind === 'expense' && (t.date || '').startsWith(nowMonthPrefix));
@@ -5103,18 +5765,18 @@ function renderReports() {
   clearChildren(mGhost);
   mGhost.appendChild(createGhostSVGElement(skin, 64));
 
-  document.getElementById('monthVerdict').textContent = `本月变动支出 ${formatMoney(m.spentTotalCents)}，存钱罐计划锁 ${formatMoney(state.savingsGoalCents, { trimZeroCents: true })}。`;
-  document.getElementById('monthFixedRatio').textContent = state.baselineIncomeCents > 0
-    ? `固定刚需占基线 ${Math.round((m.fixedTotalCents / state.baselineIncomeCents) * 100)}%`
-    : '尚未设置月收入基线';
+  document.getElementById('monthVerdict').textContent = `${m.cycle.title} ${formatMoney(m.heroSpentCents)}（本月变动共 ${formatMoney(m.spentTotalCents)}）。`;
+  document.getElementById('monthFixedRatio').textContent = m.fixedTotalCents > 0
+    ? `固定刚需计划 ${formatMoney(m.fixedTotalCents)}/月` + (m.capCents > 0 ? ` · 花销上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '')
+    : (m.capCents > 0 ? `本期花销上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '无固定刚需与上限压力，轻松记账');
 
   const emoBox = document.getElementById('monthEmotionBars');
   clearChildren(emoBox);
   if (monthTotalCents <= 0) {
-    emoBox.appendChild(el('div', { className: 'text-xs text-muted', style: 'padding:8px 0;' }, '本月暂无支出记录，记一笔后自动展示体感占比'));
+    emoBox.appendChild(el('div', { className: 'text-xs text-muted', style: 'padding:8px 0;' }, '本月暂无支出记录，记一笔后自动展示标签占比'));
   } else {
     FEELINGS.forEach(fl => {
-      const valCents = monthExpenses.filter(t => (t.feeling || 'neutral') === fl.id).reduce((s, t) => s + txCents(t), 0);
+      const valCents = monthExpenses.filter(t => normalizeFeeling(t.feeling) === fl.id).reduce((s, t) => s + txCents(t), 0);
       const pct = Math.min(100, Math.round((valCents / monthTotalCents) * 100));
       emoBox.appendChild(
         el('div', { className: 'stack-sm', style: 'gap:4px;' },
@@ -5153,7 +5815,6 @@ function renderStorySlide() {
   const scopeLabel = yearExpenses.length > 0 ? `${currentYear} 年度` : '累计账本';
 
   if (storyIdx === 0) {
-    // Fact-based dynamic summary (NEVER claim coffee persona if user has zero coffee records!)
     let headline = '账本刚刚开启';
     let subline = '记下第一笔消费或导入账单后，这里会生成属于你的真实消费回顾。';
     if (scopeExpenses.length > 0) {
@@ -5165,9 +5826,9 @@ function renderStorySlide() {
       const topCat = Object.entries(catTotals).sort((a, b) => b[1] - a[1])[0][0];
       const reviewed = scopeExpenses.filter(t => t.reflection);
       const worthCnt = reviewed.filter(t => t.reflection === 'worth').length;
-      headline = `偏爱「${topCat}」的务实记录者`;
+      headline = `偏爱「${topCat}」的清醒记录者`;
       subline = reviewed.length > 0
-        ? `${scopeLabel}已记录 ${scopeExpenses.length} 笔消费；你回看了 ${reviewed.length} 笔大额支出，其中 ${worthCnt} 笔至今依然喜欢。`
+        ? `${scopeLabel}已记录 ${scopeExpenses.length} 笔消费；你回看了 ${reviewed.length} 笔消费，其中 ${worthCnt} 笔至今依然真值。`
         : `${scopeLabel}已记录 ${scopeExpenses.length} 笔真实消费，占比最高的是「${topCat}」。`;
     }
     body.appendChild(
@@ -5184,33 +5845,32 @@ function renderStorySlide() {
       el('div', { className: 'stack-md', style: 'text-align:center;' },
         el('div', { className: 'text-xs text-muted' }, `${scopeLabel}已记录净支出`),
         el('div', { className: 'hero-num tabular-nums', style: 'color:var(--accent-lavender);' }, formatMoney(totalSpentCents)),
-        el('div', { className: 'text-xs text-sub' }, `共 ${scopeExpenses.length} 笔真实记录 · 每月计划存 ${formatMoney(state.savingsGoalCents, { trimZeroCents: true })}`)
+        el('div', { className: 'text-xs text-sub' }, `共 ${scopeExpenses.length} 笔真实记录`)
       )
     );
   } else if (storyIdx === 2) {
-    // Strictly mutually exclusive: delayed reflection ALWAYS overrides purchase-time feeling!
     const dust = scopeExpenses.filter(t => t.reflection === 'dust').slice(0, 3);
     const dustIds = new Set(dust.map(t => t.id));
     const worth = scopeExpenses
-      .filter(t => !dustIds.has(t.id) && (t.reflection === 'worth' || (!t.reflection && t.feeling === 'happy')))
+      .filter(t => !dustIds.has(t.id) && (t.reflection === 'worth' || (!t.reflection && normalizeFeeling(t.feeling) === 'happy')))
       .slice(0, 3);
 
     const buildList = (arr, emptyMsg) => arr.length
       ? arr.map(t => el('div', { className: 'row-between text-xs', style: 'padding:5px 0;' },
-          el('span', { className: 'truncate' }, t.merchant),
+          el('span', { className: 'truncate' }, t.merchant + (t.dustReason ? `（${t.dustReason}）` : '')),
           el('span', { className: 'font-medium tabular-nums', style: 'flex-shrink:0;' }, formatMoney(txCents(t)))
         ))
       : [el('div', { className: 'text-xs text-muted', style: 'padding:6px 0;' }, emptyMsg)];
 
     body.appendChild(
       el('div', { className: 'stack-md' },
-        el('div', { className: 'text-sm font-semibold', style: 'text-align:center;' }, '回看 · 依然喜欢 vs 有点吃灰'),
+        el('div', { className: 'text-sm font-semibold', style: 'text-align:center;' }, '回看 · 依然真值 vs 踩雷吃灰'),
         el('div', { className: 'subtle-row' },
-          el('div', { className: 'text-xs font-medium', style: 'color:var(--accent-sage); margin-bottom:4px;' }, '回看依然超值 / 买到快乐'),
+          el('div', { className: 'text-xs font-medium', style: 'color:var(--accent-sage); margin-bottom:4px;' }, '回看依然真值 / 挺值'),
           ...buildList(worth, '暂无标记记录')
         ),
         el('div', { className: 'subtle-row' },
-          el('div', { className: 'text-xs font-medium', style: 'color:var(--accent-warm); margin-bottom:4px;' }, '7 天后回看有点吃灰'),
+          el('div', { className: 'text-xs font-medium', style: 'color:var(--accent-warm); margin-bottom:4px;' }, '7 天后回看踩雷吃灰'),
           ...buildList(dust, '暂未标记吃灰')
         )
       )
@@ -5235,10 +5895,14 @@ function prevStory() { if (storyIdx > 0) { storyIdx--; renderStorySlide(); } }
 
 // ==================== SETTINGS ====================
 function renderSettings() {
-  document.getElementById('setBaselineInput').value = state.baselineIncome;
-  document.getElementById('setSavingsInput').value = state.savingsGoal;
-  document.getElementById('setPaydayInput').value = state.payday;
-  document.getElementById('setGuardThresholdInput').value = state.guardThreshold || 150;
+  const capEl = document.getElementById('setSpendingCapInput');
+  const payEl = document.getElementById('setPaydayInput');
+  const billEl = document.getElementById('setBillingDayInput');
+  const thEl = document.getElementById('setGuardThresholdInput');
+  if (capEl) capEl.value = state.spendingCap || 0;
+  if (payEl) payEl.value = state.payday;
+  if (billEl) billEl.value = state.billingDay || 1;
+  if (thEl) thEl.value = state.guardThreshold || 150;
 
   const rollbackBtn = document.getElementById('restoreRollbackBtn');
   if (rollbackBtn) rollbackBtn.classList.toggle('hidden', !hasPreRestoreSnapshot());
@@ -5336,25 +6000,24 @@ function renderSettings() {
       );
     });
   }
+
+  renderAndroidCaptureUI();
 }
 
 function updateSettingsBasic() {
-  const bP = parseDecimalToCentsStrict(document.getElementById('setBaselineInput').value, false);
-  const sP = parseDecimalToCentsStrict(document.getElementById('setSavingsInput').value, false);
-  const p = parseInt(document.getElementById('setPaydayInput').value, 10);
-  const gP = parseDecimalToCentsStrict(document.getElementById('setGuardThresholdInput').value, false);
+  const cP = parseDecimalToCentsStrict(document.getElementById('setSpendingCapInput')?.value || '0', false);
+  const p = parseInt(document.getElementById('setPaydayInput')?.value, 10);
+  const bd = parseInt(document.getElementById('setBillingDayInput')?.value, 10);
+  const gP = parseDecimalToCentsStrict(document.getElementById('setGuardThresholdInput')?.value || '150', false);
 
   if (commitMutation(s => {
-    if (bP.cents !== null && bP.cents >= 0) {
-      s.baselineIncomeCents = bP.cents;
-      s.baselineIncome = centsToYuan(bP.cents);
-      s.budgetConfigured = bP.cents > 0;
-    }
-    if (sP.cents !== null && sP.cents >= 0) {
-      s.savingsGoalCents = sP.cents;
-      s.savingsGoal = centsToYuan(sP.cents);
+    if (cP.cents !== null && cP.cents >= 0) {
+      s.spendingCapCents = cP.cents;
+      s.spendingCap = centsToYuan(cP.cents);
+      s.budgetConfigured = cP.cents > 0;
     }
     if (p >= 1 && p <= 31) s.payday = p;
+    if (bd >= 1 && bd <= 31) s.billingDay = bd;
     if (gP.cents !== null && gP.cents >= 1000) {
       s.guardThresholdCents = gP.cents;
       s.guardThreshold = centsToYuan(gP.cents);
@@ -5513,6 +6176,10 @@ function hasUnsavedUserWork() {
 
 // P1 #15 & #16: NEVER wipe Cache Storage! Offline clicking keeps the cached PWA 100% bootable!
 async function forceAppRefresh() {
+  if (isAndroidBridgeAvailable()) {
+    showToast('当前为安卓本机离线版（v9），已包含最新无感抓账引擎 ✓');
+    return true;
+  }
   if (!navigator.onLine) {
     showToast('当前处于离线状态，已为你保留本机离线可用版本 ✓');
     return false;
@@ -5524,7 +6191,7 @@ async function forceAppRefresh() {
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg) {
-      showToast('已是最新版本（v8）');
+      showToast('已是最新版本（v9）');
       return true;
     }
     showToast('正在安全检查更新（不清理离线缓存）…');
@@ -5538,7 +6205,7 @@ async function forceAppRefresh() {
         reg.waiting.postMessage({ type: 'SKIP_WAITING' });
       }
     } else {
-      showToast('当前已是最新版本（v8）✓');
+      showToast('当前已是最新版本（v9）✓');
     }
     return true;
   } catch (err) {
@@ -5546,6 +6213,391 @@ async function forceAppRefresh() {
     return false;
   }
 }
+
+// ==================== ANDROID NATIVE AUTO-CAPTURE BRIDGE (100% LOCAL) ====================
+function isAndroidBridgeAvailable() {
+  return Boolean(typeof window !== 'undefined' && window.GhostAndroid && typeof window.GhostAndroid.drainCapturedEvents === 'function');
+}
+
+function resolveCapturedAccount(ev, targetAccounts) {
+  const active = targetAccounts.filter(a => !a.archived);
+  const last4 = (ev.cardLast4 || '').replace(/\D/g, '').slice(-4);
+  const bankBrand = (ev.bankBrand || '').trim();
+  const isCredit = Boolean(ev.isCredit);
+  const ch = (ev.channel || '').toLowerCase();
+
+  // 1. Exact card last4 match (+ type check if known)
+  if (last4) {
+    const byLast4 = active.find(a => a.last4 === last4 && a.type === (isCredit ? 'credit' : 'liquid'))
+      || active.find(a => a.last4 === last4);
+    if (byLast4) { byLast4.enabled = true; return byLast4; }
+  }
+
+  // 2. Bank brand + strict type + non-conflicting last4 match (NEVER mix CMB Credit 8821 with CMB Debit 6618!)
+  if (bankBrand) {
+    const wantType = isCredit ? 'credit' : 'liquid';
+    const byBrand = active.find(a =>
+      a.name.includes(bankBrand) &&
+      a.type === wantType &&
+      (!last4 || !a.last4 || a.last4 === last4)
+    );
+    if (byBrand) {
+      byBrand.enabled = true;
+      if (last4 && !byBrand.last4) byBrand.last4 = last4;
+      return byBrand;
+    }
+    // Auto-create bank account cleanly when a distinct bank card arrives (e.g. 招行储蓄卡 6618 / 工行储蓄卡 3321)
+    const newAcc = {
+      id: `acc_auto_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      name: `${bankBrand}${isCredit ? '信用卡' : '储蓄卡'}`,
+      last4,
+      type: wantType,
+      enabled: true,
+      archived: false,
+      initialBalance: 0,
+      initialBalanceCents: 0,
+      initialDebt: 0,
+      initialDebtCents: 0,
+      reconciledBalanceCents: null,
+      reconciledDebtCents: null,
+      reconciledAt: null,
+      dueDay: isCredit ? 22 : null,
+      bindNote: '',
+      verifiedAt: null
+    };
+    targetAccounts.push(newAcc);
+    return newAcc;
+  }
+
+  // 3. Channel-based match: Alipay / WeChat / Credit
+  if (ch === 'alipay') {
+    const ali = active.find(a => a.id === 'acc_alipay' || /支付宝/.test(a.name));
+    if (ali) { ali.enabled = true; return ali; }
+  }
+  if (ch === 'wechat') {
+    // If user enabled a credit card bound to WeChat or set credit card as default, honor it!
+    const boundCredit = active.find(a => a.enabled && a.type === 'credit' && (/微信/.test(a.bindNote || '') || a.id === state.defaultAccountId));
+    if (boundCredit) return boundCredit;
+    const wx = active.find(a => a.id === 'acc_wx' || /微信/.test(a.name));
+    if (wx) { wx.enabled = true; return wx; }
+  }
+  if (isCredit) {
+    const cr = active.find(a => a.type === 'credit');
+    if (cr) { cr.enabled = true; return cr; }
+  }
+
+  return active.find(a => a.id === state.defaultAccountId && a.enabled) || active.find(a => a.enabled) || active[0];
+}
+
+function cleanAutoMerchant(rawMerchant, channel) {
+  let m = String(rawMerchant || '').trim()
+    .replace(/^(?:财付通|微信支付|支付宝|网联|银联|云闪付)[-—:：\s]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!m) {
+    if (channel === 'alipay') return '支付宝消费';
+    if (channel === 'wechat') return '微信支付';
+    return '自动捕获消费';
+  }
+  return m.length > 24 ? m.slice(0, 24) + '…' : m;
+}
+
+function parseLocalStampMs(dateStr) {
+  const s = String(dateStr || '').trim();
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (!m) return Date.now();
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+}
+
+function ingestCapturedPaymentEvents(events, silent = false) {
+  if (!Array.isArray(events) || events.length === 0) return { added: 0, merged: 0, transfers: 0 };
+  if (isDemoMode) return { added: 0, merged: 0, transfers: 0 };
+
+  let added = 0;
+  let merged = 0;
+  let transfers = 0;
+  const createdIds = [];
+
+  // Sort chronologically so outgoing bank notification precedes incoming pair naturally
+  const sorted = [...events].sort((a, b) => Number(a.timestampMs || 0) - Number(b.timestampMs || 0));
+
+  const ok = commitMutation(s => {
+    const pad = n => String(n).padStart(2, '0');
+    const fmtTs = (ms) => {
+      const d = new Date(Number(ms) || Date.now());
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
+    for (const ev of sorted) {
+      if (!ev || typeof ev !== 'object') continue;
+      const amountCents = Number.isSafeInteger(ev.amountCents) ? ev.amountCents : toCents(ev.amount, 0);
+      if (!amountCents || amountCents <= 0) continue;
+
+      const capKey = String(ev.captureKey || `${ev.channel || 'auto'}_${amountCents}_${Math.floor((Number(ev.timestampMs) || Date.now()) / 60000)}`);
+      if (s.transactions.some(t => t.captureKey === capKey)) continue;
+
+      const tsMs = Number(ev.timestampMs) || Date.now();
+      const dateStr = ev.dateStr || fmtTs(tsMs);
+      const direction = (ev.direction || 'out').toLowerCase();
+      const channel = (ev.channel || 'unknown').toLowerCase();
+      const acc = resolveCapturedAccount(ev, s.accounts);
+      const cleanedMerchant = cleanAutoMerchant(ev.merchant, channel);
+      const fullHintText = `${ev.rawTitle || ''} ${ev.rawText || ''} ${cleanedMerchant}`;
+
+      // CASE A: Incoming bank transfer -> pair with recent outgoing bank transfer on a DIFFERENT own account (e.g. 招行 -> 工行 房租中转!)
+      if (direction === 'in') {
+        const pairWindowMs = 20 * 60 * 1000;
+        const matchOut = s.transactions.find(t => {
+          if (t.kind !== 'expense' || txCents(t) !== amountCents) return false;
+          if (!acc || t.accountId === acc.id) return false;
+          const tMs = t.captureTsMs || parseLocalStampMs(t.date);
+          return Math.abs(tsMs - tMs) <= pairWindowMs;
+        });
+        if (matchOut) {
+          const fromAcc = s.accounts.find(a => a.id === matchOut.accountId);
+          matchOut.kind = 'transfer';
+          matchOut.fromAccountId = matchOut.accountId;
+          matchOut.toAccountId = acc.id;
+          delete matchOut.accountId;
+          matchOut.merchant = `${getAccLabel(fromAcc)} → ${getAccLabel(acc)}`;
+          matchOut.capturePairedKey = capKey;
+          transfers++;
+          s.recentAutoCaptures.unshift({
+            time: dateStr,
+            summary: `自动识别本人互转：${matchOut.merchant} ${formatMoney(amountCents)}（不计消费）`
+          });
+          continue;
+        }
+        // Pure income (salary/refund) without outgoing own-bank pair: skip auto-adding as expense
+        continue;
+      }
+
+      // CASE B: Real-time 5-minute cross-channel merge (e.g. 微信支付绑信用卡 -> 微信通知 + 银行信用卡通知同时到达!)
+      const mergeWindowMs = 5 * 60 * 1000;
+      const isPayPlatform = channel === 'wechat' || channel === 'alipay';
+      const isBankLike = channel === 'bank' || channel === 'bank_credit' || channel === 'sms';
+
+      const dupNear = s.transactions.find(t => {
+        if (t.kind !== 'expense' || txCents(t) !== amountCents) return false;
+        const tMs = t.captureTsMs || parseLocalStampMs(t.date);
+        if (Math.abs(tsMs - tMs) > mergeWindowMs) return false;
+        const prevCh = (t.captureChannel || '').toLowerCase();
+        // Same exact channel + same merchant within 90s = OS notification re-post duplicate
+        if (prevCh === channel && Math.abs(tsMs - tMs) <= 90 * 1000) return true;
+        // Cross-channel: WeChat/Alipay + Bank/Credit/SMS within 5 minutes = same single payment!
+        const prevIsPlat = prevCh === 'wechat' || prevCh === 'alipay';
+        const prevIsBank = prevCh === 'bank' || prevCh === 'bank_credit' || prevCh === 'sms';
+        if ((isPayPlatform && prevIsBank) || (isBankLike && prevIsPlat)) return true;
+        return false;
+      });
+
+      if (dupNear) {
+        // Merge: keep richer merchant name & bind to actual credit/bank card if newly identified!
+        const genericRe = /^(微信支付|支付宝消费|自动捕获消费|快捷支付|财付通|银行卡消费)$/;
+        if (genericRe.test(dupNear.merchant) && !genericRe.test(cleanedMerchant)) {
+          dupNear.merchant = cleanedMerchant;
+          dupNear.category = classifyMerchant(fullHintText, cleanedMerchant);
+        }
+        if (isBankLike && acc && (acc.type === 'credit' || acc.last4)) {
+          dupNear.accountId = acc.id;
+        }
+        merged++;
+        s.recentAutoCaptures.unshift({
+          time: dateStr,
+          summary: `合并同笔重复提醒：${dupNear.merchant} ${formatMoney(amountCents)}`
+        });
+        continue;
+      }
+
+      // CASE C: Explicit credit card repayment detected from bank/app notification
+      if (/信用卡还款|还信用卡|还款成功/.test(fullHintText)) {
+        const creditAcc = s.accounts.find(a => a.type === 'credit' && !a.archived && a.enabled);
+        if (creditAcc && acc && acc.id !== creditAcc.id && acc.type === 'liquid') {
+          const trId = `tr_auto_${tsMs}_${Math.random().toString(36).slice(2, 5)}`;
+          s.transactions.unshift({
+            id: trId,
+            kind: 'transfer',
+            source: 'auto',
+            captureKey: capKey,
+            captureChannel: channel,
+            captureTsMs: tsMs,
+            date: dateStr,
+            createdAtAfterReconcile: getNowLocalISO(),
+            merchant: `还${getAccLabel(creditAcc)}`,
+            amount: centsToYuan(amountCents),
+            amountCents,
+            fromAccountId: acc.id,
+            toAccountId: creditAcc.id
+          });
+          createdIds.push(trId);
+          transfers++;
+          s.recentAutoCaptures.unshift({
+            time: dateStr,
+            summary: `自动识别信用卡还款：${formatMoney(amountCents)}（不计消费）`
+          });
+          continue;
+        }
+      }
+
+      // CASE D: Standard real expense (WeChat, Alipay auto-parking, ICBC rent transfer out, etc.)
+      const category = classifyMerchant(fullHintText, cleanedMerchant);
+      const isEssential = /停车|泊车|车场|地铁|乘车码|公交|高速|ETC|房租|房贷|水电|燃气|物业/.test(fullHintText)
+        || s.learnedRules.essentialMerchants.some(kw => fullHintText.includes(kw));
+
+      const txId = `t_auto_${tsMs}_${Math.random().toString(36).slice(2, 5)}`;
+      s.transactions.unshift({
+        id: txId,
+        kind: 'expense',
+        source: 'auto',
+        captureKey: capKey,
+        captureChannel: channel,
+        captureTsMs: tsMs,
+        date: dateStr,
+        createdAtAfterReconcile: getNowLocalISO(),
+        merchant: cleanedMerchant,
+        amount: centsToYuan(amountCents),
+        amountCents,
+        category,
+        accountId: acc ? acc.id : s.defaultAccountId,
+        feeling: isEssential ? 'essential' : 'neutral',
+        reflection: null
+      });
+      createdIds.push(txId);
+      added++;
+      s.recentAutoCaptures.unshift({
+        time: dateStr,
+        summary: `自动入账：${cleanedMerchant} ${formatMoney(amountCents)}（${getAccLabel(acc)} · ${category}）`
+      });
+    }
+
+    if (s.recentAutoCaptures.length > 25) s.recentAutoCaptures = s.recentAutoCaptures.slice(0, 25);
+    s.transactions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  });
+
+  if (!ok) return { added: 0, merged: 0, transfers: 0 };
+
+  if (added > 0 || merged > 0 || transfers > 0) {
+    renderAll();
+    if (!silent) {
+      const parts = [];
+      if (added > 0) parts.push(`新增 ${added} 笔消费`);
+      if (transfers > 0) parts.push(`识别 ${transfers} 笔本人互转`);
+      if (merged > 0) parts.push(`合并 ${merged} 笔重复提醒`);
+      showGhostBubble(`⚡ 刚帮你悄悄处理好了：${parts.join('、')}`);
+      showToast(
+        `⚡ 自动抓账：${parts.join(' · ')}`,
+        createdIds.length > 0 ? '撤销' : null,
+        createdIds.length > 0 ? () => undoTransactionsByIds(createdIds) : null
+      );
+    }
+  }
+  return { added, merged, transfers };
+}
+
+function syncAndroidCaptureQueue(silent = false) {
+  if (!isAndroidBridgeAvailable()) return { added: 0, merged: 0, transfers: 0 };
+  try {
+    const raw = window.GhostAndroid.drainCapturedEvents();
+    const list = raw ? JSON.parse(raw) : [];
+    const res = ingestCapturedPaymentEvents(list, silent);
+    renderAndroidCaptureUI();
+    if (!silent && res.added === 0 && res.merged === 0 && res.transfers === 0) {
+      showToast('队列已同步，当前暂无新的支付通知 ✓');
+    }
+    return res;
+  } catch (err) {
+    if (!silent) showToast('拉取本机通知队列失败');
+    return { added: 0, merged: 0, transfers: 0 };
+  }
+}
+
+function renderAndroidCaptureUI() {
+  const hasAndroid = isAndroidBridgeAvailable();
+  const homePill = document.getElementById('androidCapturePill');
+  const billsCard = document.getElementById('androidAutoCaptureCard');
+  const settingsCard = document.getElementById('settingsAndroidCard');
+
+  if (!hasAndroid) {
+    homePill?.classList.add('hidden');
+    billsCard?.classList.add('hidden');
+    settingsCard?.classList.add('hidden');
+    return;
+  }
+
+  let enabled = false;
+  try { enabled = Boolean(window.GhostAndroid.isNotificationListenerEnabled()); } catch (e) {}
+
+  if (homePill) {
+    homePill.classList.remove('hidden');
+    homePill.classList.toggle('warn', !enabled);
+    const pillTxt = document.getElementById('androidCapturePillText');
+    if (pillTxt) {
+      const todayISO = getTodayISO();
+      const todayAuto = state.transactions.filter(t => t.source === 'auto' && (t.date || '').startsWith(todayISO)).length;
+      pillTxt.textContent = enabled
+        ? (todayAuto > 0 ? `⚡ 自动抓账中 · 今日 ${todayAuto} 笔` : '⚡ 自动抓账监听中')
+        : '⚡ 开启无感自动抓账';
+    }
+  }
+
+  if (billsCard) {
+    billsCard.classList.remove('hidden');
+    const badge = document.getElementById('androidPermBadge');
+    if (badge) {
+      badge.textContent = enabled ? '监听运行中 ✓' : '待开启通知权限';
+      badge.style.backgroundColor = enabled ? 'var(--accent-sage-soft)' : 'var(--accent-amber-soft)';
+      badge.style.color = enabled ? 'var(--accent-sage)' : 'var(--accent-amber)';
+    }
+    const logWrap = document.getElementById('androidRecentLogWrap');
+    const logList = document.getElementById('androidRecentLogList');
+    if (logWrap && logList) {
+      clearChildren(logList);
+      const logs = state.recentAutoCaptures || [];
+      if (logs.length > 0) {
+        logWrap.classList.remove('hidden');
+        logs.slice(0, 6).forEach(lg => {
+          logList.appendChild(
+            el('div', { className: 'subtle-row text-2xs row-between', style: 'padding:7px 10px;' },
+              el('span', { className: 'truncate' }, lg.summary),
+              el('span', { className: 'text-muted tabular-nums', style: 'flex-shrink:0;' }, (lg.time || '').slice(5))
+            )
+          );
+        });
+      } else {
+        logWrap.classList.add('hidden');
+      }
+    }
+  }
+
+  if (settingsCard) {
+    settingsCard.classList.remove('hidden');
+    const st = document.getElementById('settingsAndroidStatus');
+    if (st) {
+      st.textContent = enabled ? '监听运行中 ✓' : '未开启通知使用权';
+      st.style.color = enabled ? 'var(--accent-sage)' : 'var(--accent-amber)';
+    }
+  }
+}
+
+function runSimulatedAndroidCaptureTest() {
+  const nowMs = Date.now();
+  const sampleEvents = [
+    // 1. WeChat Pay + Credit card dual notification -> merges into 1 single expense!
+    { captureKey: `sim_wx_${nowMs}`, channel: 'wechat', direction: 'out', amountCents: 3900, merchant: '微信支付', timestampMs: nowMs - 4000, rawTitle: '微信支付', rawText: '已支付39.00元' },
+    { captureKey: `sim_cc_${nowMs}`, channel: 'bank_credit', bankBrand: '招行', cardLast4: '8821', isCredit: true, direction: 'out', amountCents: 3900, merchant: '财付通-瑞幸咖啡', timestampMs: nowMs - 2000, rawTitle: '招商银行', rawText: '尾号8821信用卡消费39.00元 财付通-瑞幸咖啡' },
+    // 2. Alipay auto-pay parking fee -> auto categorized as 汽车出行 + 刚需
+    { captureKey: `sim_ali_${nowMs}`, channel: 'alipay', direction: 'out', amountCents: 1500, merchant: '万象城地下停车场自动扣款', timestampMs: nowMs - 1000, rawTitle: '支付宝', rawText: '免密支付15.00元 万象城地下停车场' },
+    // 3. CMB -> ICBC rent internal transfer pair -> auto recognized as internal transfer (NOT spending!)
+    { captureKey: `sim_cmb_out_${nowMs}`, channel: 'bank', bankBrand: '招行', cardLast4: '6618', isCredit: false, direction: 'out', amountCents: 420000, merchant: '招行转出', timestampMs: nowMs - 500, rawTitle: '招商银行', rawText: '尾号6618储蓄卡转出4200.00元' },
+    { captureKey: `sim_icbc_in_${nowMs}`, channel: 'bank', bankBrand: '工行', cardLast4: '3321', isCredit: false, direction: 'in', amountCents: 420000, merchant: '工行收到转入', timestampMs: nowMs, rawTitle: '中国工商银行', rawText: '尾号3321储蓄卡收到招行转入4200.00元' }
+  ];
+  ingestCapturedPaymentEvents(sampleEvents, false);
+}
+
+// Exposed hook called by Android MainActivity when new payment notification arrives while app is foregrounded
+window.__ghostOnAndroidCaptured = function () {
+  syncAndroidCaptureQueue(false);
+};
 
 // ==================== STATIC EVENT BINDINGS (CSP-CLEAN, ZERO INLINE HANDLERS) ====================
 function bindStaticDOMEvents() {
@@ -5566,13 +6618,25 @@ function bindStaticDOMEvents() {
   // Home
   on('pokeGhostBtn', 'click', pokeGhost);
   on('wardrobeBtn', 'click', openGhostWardrobeModal);
+  on('androidCapturePill', 'click', () => switchTab('bills'));
+  document.querySelectorAll('.cycle-pill[data-cycle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-cycle');
+      if (commitMutation(s => { s.cycleMode = mode; })) renderAll();
+    });
+  });
+  on('homeFixedToggleBtn', 'click', () => {
+    if (commitMutation(s => { s.includeFixedInHero = !s.includeFixedInHero; })) renderHome();
+  });
   on('openPlanHeroBtn', 'click', openPlanModal);
   on('openPlanMiniBtn', 'click', openPlanModal);
   on('latestTxCardBtn', 'click', () => switchTab('ledger'));
 
-  // Quick Entry Bar (with IME isComposing guard!)
+  // Quick Entry Bar (3 large tap-to-select feeling pills + IME isComposing guard!)
   on('voiceBtn', 'click', toggleVoiceInput);
-  on('draftFeelingBtn', 'click', cycleDraftFeeling);
+  document.querySelectorAll('.feeling-pill[data-feeling]').forEach(btn => {
+    btn.addEventListener('click', () => selectDraftFeeling(btn.getAttribute('data-feeling')));
+  });
   on('quickInput', 'input', () => {
     draftAmountOverrideCents = null;
     previewQuickParse();
@@ -5614,7 +6678,14 @@ function bindStaticDOMEvents() {
     renderLedger();
   });
 
-  // Bills Workbench
+  // Bills Workbench & Android Auto-Capture Buttons
+  on('openAndroidPermBtn', 'click', () => { try { window.GhostAndroid?.openNotificationListenerSettings(); } catch (e) {} });
+  on('openAndroidBatteryBtn', 'click', () => { try { window.GhostAndroid?.openBatteryOptimizationSettings(); } catch (e) {} });
+  on('syncAndroidNowBtn', 'click', () => syncAndroidCaptureQueue(false));
+  on('testAndroidCaptureBtn', 'click', runSimulatedAndroidCaptureTest);
+  on('settingsAndroidPermBtn', 'click', () => { try { window.GhostAndroid?.openNotificationListenerSettings(); } catch (e) {} });
+  on('settingsAndroidBatteryBtn', 'click', () => { try { window.GhostAndroid?.openBatteryOptimizationSettings(); } catch (e) {} });
+
   on('mockDrillBtn', 'click', runMockMultiChannelImport);
   const dropZone = document.getElementById('dropZone');
   if (dropZone) {
@@ -5663,7 +6734,7 @@ function bindStaticDOMEvents() {
 
   // Settings
   on('settingsBackHomeBtn', 'click', () => switchTab('home'));
-  ['setBaselineInput', 'setSavingsInput', 'setPaydayInput', 'setGuardThresholdInput'].forEach(id => {
+  ['setSpendingCapInput', 'setPaydayInput', 'setBillingDayInput', 'setGuardThresholdInput'].forEach(id => {
     on(id, 'change', updateSettingsBasic);
   });
   on('addAccountBtn', 'click', addAccountFromSettings);
@@ -5686,16 +6757,23 @@ function bindStaticDOMEvents() {
       closeModal();
     }
   });
+
+  // Sync Android auto-capture queue whenever returning to foreground
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isAndroidBridgeAvailable()) {
+      syncAndroidCaptureQueue(false);
+    }
+  });
 }
 
 // Safe Service Worker registration & non-disruptive update lifecycle
 function initServiceWorker() {
+  if (isAndroidBridgeAvailable()) return;
   if (!('serviceWorker' in navigator)) return;
   let swInitialized = Boolean(navigator.serviceWorker.controller);
   let swReloading = false;
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // First-time install claim should NOT reload; subsequent updates defer if user has unsaved work!
     if (!swInitialized) {
       swInitialized = true;
       return;
@@ -5719,3 +6797,6 @@ function initServiceWorker() {
 bindStaticDOMEvents();
 renderAll();
 initServiceWorker();
+if (isAndroidBridgeAvailable()) {
+  setTimeout(() => syncAndroidCaptureQueue(false), 350);
+}

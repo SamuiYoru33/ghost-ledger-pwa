@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">幽灵记</string>
+    <string name="listener_service_name">幽灵记 · 本地支付通知自动记账</string>
+</resources>
