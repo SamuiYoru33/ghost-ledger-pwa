@@ -427,6 +427,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getBundledPersonalPresetJson(): String {
+            return try {
+                assets.open("personal_preset.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (_: Exception) {
+                ""
+            }
+        }
+
+        @JavascriptInterface
         fun getAppVersion(): String = "v9.2-android"
     }
 }

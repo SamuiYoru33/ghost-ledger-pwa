@@ -592,7 +592,23 @@ function loadState() {
     setTimeout(() => setStorageAlert('浏览器存储访问受限，当前仅在内存中运行，请及时导出备份。'), 0);
     return createFreshState();
   }
-  if (!raw) return createFreshState();
+  if (!raw) {
+    // Support optional private personal APK preset on first launch (never overwrites existing ledger!)
+    try {
+      const presetRaw = typeof window !== 'undefined' && window.GhostAndroid && typeof window.GhostAndroid.getBundledPersonalPresetJson === 'function'
+        ? window.GhostAndroid.getBundledPersonalPresetJson()
+        : '';
+      if (presetRaw && presetRaw.trim().startsWith('{')) {
+        const parsedPreset = JSON.parse(presetRaw);
+        if (validateBackupObject(parsedPreset).ok) {
+          const hydrated = normalizeStateInPlace(parsedPreset);
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(hydrated)); } catch (e2) {}
+          return hydrated;
+        }
+      }
+    } catch (e) {}
+    return createFreshState();
+  }
   try {
     const parsed = JSON.parse(raw);
     return normalizeStateInPlace(parsed);
