@@ -3,6 +3,8 @@
 
     <!-- Zero INTERNET permission: mathematically guarantees local payment notifications never leave this phone! -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Local-only notifications for optional 21:00 evening claim reminder & 5-second self-test -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -32,5 +34,9 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".EveningReminderReceiver"
+            android:exported="false" />
     </application>
 </manifest>

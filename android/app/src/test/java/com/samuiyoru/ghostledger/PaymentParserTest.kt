@@ -177,6 +177,35 @@ class PaymentParserTest {
         )
         assertNull(voucherDiag.event)
         assertTrue(voucherDiag.reason.contains("不含金额"))
+
+        // 6. Exact real-world CMB App notification reported by user (blind notice -> needsClaim = true!)
+        val cmbReal = PaymentParser.parse(
+            pkg = "cmb.pb",
+            title = "招商银行",
+            text = "信用卡通知：您尾号8821的信用卡消费39元",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNotNull(cmbReal)
+        assertEquals("bank_credit", cmbReal!!.channel)
+        assertEquals("out", cmbReal.direction)
+        assertEquals(3900L, cmbReal.amountCents)
+        assertEquals("招行", cmbReal.bankBrand)
+        assertEquals("8821", cmbReal.cardLast4)
+        assertTrue(cmbReal.isCredit)
+        assertTrue(cmbReal.needsClaim)
+
+        // 7. WeChat bank official account alert (no "微信支付" string, must still capture cleanly!)
+        val wxBankOfficial = PaymentParser.parse(
+            pkg = "com.tencent.mm",
+            title = "招商银行信用卡",
+            text = "信用卡通知：您尾号8821的信用卡消费28.50元",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNotNull(wxBankOfficial)
+        assertEquals("bank_credit", wxBankOfficial!!.channel)
+        assertEquals(2850L, wxBankOfficial.amountCents)
+        assertEquals("8821", wxBankOfficial.cardLast4)
+        assertTrue(wxBankOfficial.needsClaim)
     }
 }
 

@@ -134,6 +134,9 @@
             </div>
           </div>
 
+          <!-- Smart 1-Tap Claim Card for blind auto-captured notifications (hidden when 0 unclaimed) -->
+          <div id="homeClaimCard" class="hidden card card-sm stack-sm" style="padding:15px 16px; border-color:var(--accent-lavender);"></div>
+
           <!-- Module 1: Today's Spend + Latest Entry -->
           <div class="grid-2">
             <div class="card card-sm stack-sm" style="padding:16px;">
@@ -153,7 +156,7 @@
             <button id="latestTxCardBtn" type="button" class="card card-sm stack-sm" style="padding:16px; text-align:left; justify-content:space-between;">
               <div class="row-between text-xs" style="width:100%;">
                 <span class="text-sub">最近一笔</span>
-                <span style="color:var(--accent-lavender);">资产与明细 →</span>
+                <span style="color:var(--accent-lavender);">全部明细 →</span>
               </div>
               <div id="latestTxBox" style="width:100%;"></div>
             </button>
@@ -175,7 +178,7 @@
           </div>
 
           <div class="text-2xs text-muted" style="text-align:center;">
-            支持单笔记账或一句话连记（如“地铁6 午饭28 奶茶18”）· 漏记几天随时补录或导账单
+            支持单笔记账或一句话连记（如“地铁6 午饭28”）· 每天睡前认领，每周可导账单自动补全店名
           </div>
         </section>
 
@@ -275,15 +278,34 @@
                 </div>
               </div>
               <div id="androidDiagStatus" class="text-2xs text-sub" style="line-height:1.6;"></div>
+              <div class="row-wrap" style="gap:8px; padding:2px 0;">
+                <button id="runAndroidSelfTestBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">🧪 5 秒后发测试通知（免花钱验链路）</button>
+              </div>
               <div id="androidDiagList" class="stack-sm"></div>
+            </div>
+
+            <!-- Evening Claim Reminder (only fires when unclaimed expenses exist!) -->
+            <div class="subtle-row row-between" style="gap:8px; flex-wrap:wrap;">
+              <div class="stack-sm" style="gap:1px; min-width:0;">
+                <div class="text-xs font-medium">🌙 晚间 5 秒认领提醒</div>
+                <div class="text-2xs text-muted">仅在当天有未标分类消费时提醒一次</div>
+              </div>
+              <div class="row-center" style="gap:6px; flex-shrink:0;">
+                <select id="eveningReminderHourSelect" class="input-box text-2xs" style="width:auto; padding:5px 8px;" aria-label="晚间提醒时间">
+                  <option value="20">20:00</option>
+                  <option value="21" selected>21:00</option>
+                  <option value="22">22:00</option>
+                </select>
+                <button id="eveningReminderToggleBtn" type="button" class="pill-btn btn-tactile" style="padding:5px 11px;">已开启</button>
+              </div>
             </div>
 
             <details class="subtle-row text-xs">
               <summary class="font-medium text-sub" style="cursor:pointer;">一加 / ColorOS 开启步骤（必看 4 点）</summary>
               <div class="stack-sm text-sub" style="margin-top:8px; line-height:1.65;">
                 <div>1. <strong>如果通知开关是灰的</strong>：先点 <button id="openAndroidAppDetailsBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline; font-weight:600;">打开应用详情</button> → 右上角 <strong>⋮ → 允许受限设置</strong>，再回来开「通知使用权」</div>
-                <div>2. <strong>微信必查</strong>：微信 → 我 → 设置 → 消息通知 → 打开<strong>「通知显示消息详情」</strong>（否则微信只发“你收到了一条消息”，任何软件都读不到金额）</div>
-                <div>3. <strong>招行 / 工行必查</strong>：微信绑信用卡时，微信常只弹“支付凭证”不带金额——请把<strong>招商银行 / 掌上生活 / 工商银行</strong>的系统通知（或动账短信）打开，幽灵记会靠银行通知自动补全</div>
+                <div>2. <strong>招行 / 工行 App 通知</strong>：在招商银行 / 工商银行 App 开启系统通知提醒（如「信用卡通知」），不带店名的会自动进首页 1 秒认领</div>
+                <div>3. <strong>微信通知用户</strong>：微信 → 我 → 设置 → 消息通知 → 打开<strong>「通知显示消息详情」</strong>（支持微信支付与微信里的银行公众号通知）</div>
                 <div>4. <strong>防杀后台</strong>：点上方「防杀后台」选允许后台运行，并在最近任务里点右上角 <strong>⋮ → 锁定</strong></div>
               </div>
             </details>
@@ -299,7 +321,7 @@
             <div class="row-between" style="gap:8px;">
               <div>
                 <div class="text-sm font-semibold">导入账单补齐</div>
-                <div class="text-2xs text-muted" style="margin-top:2px;">漏记几天没关系，丢 1 份账单进来，重复的和自己卡互转会自动挡掉</div>
+                <div class="text-2xs text-muted" style="margin-top:2px;">每周或几天随手丢 1 份账单进来，自动补全未认领店名并挡掉重复</div>
               </div>
               <button id="mockDrillBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">演练看看</button>
             </div>

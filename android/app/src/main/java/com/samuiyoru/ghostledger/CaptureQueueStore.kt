@@ -12,6 +12,9 @@ object CaptureQueueStore {
     private const val KEY_LISTENER_CONNECTED = "listener_connected"
     private const val KEY_LAST_CONNECTED_AT = "listener_last_connected_at"
     private const val KEY_TOTAL_SEEN = "listener_total_seen"
+    private const val KEY_EVENING_ENABLED = "evening_reminder_enabled"
+    private const val KEY_EVENING_HOUR = "evening_reminder_hour"
+    private const val KEY_UNCLAIMED_COUNT = "unclaimed_count"
     private const val MAX_QUEUE_SIZE = 200
     private const val MAX_RECENT_KEYS = 300
     private const val MAX_DIAG_ENTRIES = 25
@@ -22,7 +25,7 @@ object CaptureQueueStore {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             val recentKeys = readStringList(prefs.getString(KEY_RECENT_KEYS, null))
-            if (event.captureKey in recentKeys) return false
+            if (!event.isSelfTest && event.captureKey in recentKeys) return false
 
             val queue = readJsonArray(prefs.getString(KEY_EVENTS, null))
             queue.put(event.toJson())
@@ -33,17 +36,21 @@ object CaptureQueueStore {
                 trimmedQueue.put(queue.get(i))
             }
 
-            recentKeys.add(event.captureKey)
+            if (!event.isSelfTest) recentKeys.add(event.captureKey)
             val trimmedKeys = if (recentKeys.size > MAX_RECENT_KEYS) {
                 recentKeys.takeLast(MAX_RECENT_KEYS)
             } else {
                 recentKeys
             }
 
-            prefs.edit()
+            val editor = prefs.edit()
                 .putString(KEY_EVENTS, trimmedQueue.toString())
                 .putString(KEY_RECENT_KEYS, JSONArray(trimmedKeys).toString())
-                .apply()
+            if (event.needsClaim && !event.isSelfTest) {
+                val curUnclaimed = prefs.getInt(KEY_UNCLAIMED_COUNT, 0)
+                editor.putInt(KEY_UNCLAIMED_COUNT, curUnclaimed + 1)
+            }
+            editor.apply()
             return true
         }
     }
@@ -74,6 +81,45 @@ object CaptureQueueStore {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             return prefs.getBoolean(KEY_LISTENER_CONNECTED, false)
+        }
+    }
+
+    fun setEveningReminderConfig(context: Context, enabled: Boolean, hour: Int) {
+        synchronized(lock) {
+            val safeHour = hour.coerceIn(18, 23)
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putBoolean(KEY_EVENING_ENABLED, enabled)
+                .putInt(KEY_EVENING_HOUR, safeHour)
+                .apply()
+        }
+    }
+
+    fun isEveningReminderEnabled(context: Context): Boolean {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_EVENING_ENABLED, true)
+        }
+    }
+
+    fun getEveningReminderHour(context: Context): Int {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return prefs.getInt(KEY_EVENING_HOUR, 21).coerceIn(18, 23)
+        }
+    }
+
+    fun setUnclaimedCount(context: Context, count: Int) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putInt(KEY_UNCLAIMED_COUNT, count.coerceAtLeast(0)).apply()
+        }
+    }
+
+    fun getUnclaimedCount(context: Context): Int {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return prefs.getInt(KEY_UNCLAIMED_COUNT, 0).coerceAtLeast(0)
         }
     }
 

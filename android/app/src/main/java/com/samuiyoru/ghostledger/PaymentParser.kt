@@ -12,6 +12,8 @@ data class CapturedPaymentEvent(
     val bankBrand: String,
     val cardLast4: String,
     val isCredit: Boolean,
+    val needsClaim: Boolean,
+    val isSelfTest: Boolean,
     val timestampMs: Long,
     val rawTitle: String,
     val rawText: String
@@ -25,6 +27,8 @@ data class CapturedPaymentEvent(
         put("bankBrand", bankBrand)
         put("cardLast4", cardLast4)
         put("isCredit", isCredit)
+        put("needsClaim", needsClaim)
+        put("isSelfTest", isSelfTest)
         put("timestampMs", timestampMs)
         put("rawTitle", rawTitle)
         put("rawText", rawText)
@@ -84,13 +88,19 @@ object PaymentParser {
         "com.spdbccc.app"
     )
 
+    private val WECHAT_BANK_TITLE_REGEX = Regex(
+        "银行|信用卡|掌上生活|招行|工行|建行|中行|农行|交行|中信|平安|广发|兴业|民生|邮储|浦发|光大|云闪付|服务通知"
+    )
+    private val STRUCTURED_BANK_ALERT_REGEX = Regex(
+        "信用卡通知|交易提醒|动账提醒|消费提醒|账户变动|您尾号\\s*\\d{3,4}"
+    )
+
     // Always non-expense system/marketing alerts
     private val HARD_NOISE_REGEX = Regex(
         "验证码|动态码|校验码|登录确认|登录提醒|安全验证|抽奖|直播|签到|昨日收益|收益到账|理财收益|余额宝收益|账单已出|本期账单|还款提醒|最后还款日|额度调整|提额|贷款|借呗额度|推广|广告|营销活动"
     )
 
     // Promo keywords that ALSO frequently appear as add-ons inside real WeChat/Alipay/Bank payment receipts!
-    // Only reject if there is NO real payment confirmation verb.
     private val SOFT_PROMO_REGEX = Regex("优惠券|立减金|红包待领|领红包|积分兑换")
     private val STRONG_PAY_CONFIRM_REGEX = Regex(
         "已支付|支付成功|付款成功|消费|扣款|扣费|自动扣款|免密支付|免密扣款|转出|汇出|支出|转账支出|转账汇款|支取|刷卡|实付|网银支付|网上支付|快捷支付"
@@ -121,7 +131,7 @@ object PaymentParser {
         "光大" to Regex("光大银行|光大|95595")
     )
 
-    private val LAST4_REGEX = Regex("(?:尾号|末四位|卡号|账户|\\*{2,4}|\\()\\s*(\\d{4})(?:\\)|号|卡)?")
+    private val LAST4_REGEX = Regex("(?:尾号|末四位|卡号|账户|\\*{2,4}|\\()\\s*(\\d{3,4})(?:\\)|号|卡|的)?")
 
     // Strip balances, limits, and secondary coupon/discount amounts BEFORE reading the main payment amount
     private val SECONDARY_AMOUNT_STRIP_REGEX = Regex(
@@ -160,14 +170,20 @@ object PaymentParser {
         return full.contains("支付") || full.contains("消费") || full.contains("扣款") ||
             full.contains("转出") || full.contains("转入") || full.contains("银行") ||
             full.contains("信用卡") || full.contains("尾号") || full.contains("¥") ||
-            full.contains("￥") || full.contains("元")
+            full.contains("￥") || full.contains("元") || STRUCTURED_BANK_ALERT_REGEX.containsMatchIn(full)
     }
 
-    fun parse(pkg: String, title: String, text: String, timestampMs: Long): CapturedPaymentEvent? {
-        return parseWithDiagnosis(pkg, title, text, timestampMs).event
+    fun parse(pkg: String, title: String, text: String, timestampMs: Long, isSelfTest: Boolean = false): CapturedPaymentEvent? {
+        return parseWithDiagnosis(pkg, title, text, timestampMs, isSelfTest).event
     }
 
-    fun parseWithDiagnosis(pkg: String, title: String, text: String, timestampMs: Long): ParseDiagnosis {
+    fun parseWithDiagnosis(
+        pkg: String,
+        title: String,
+        text: String,
+        timestampMs: Long,
+        isSelfTest: Boolean = false
+    ): ParseDiagnosis {
         val supported = isSupportedPackage(pkg)
         val t = title.trim()
         val b = text.trim()
@@ -179,25 +195,25 @@ object PaymentParser {
         val isSms = isSmsPackage(pkg)
         val detectedBrand = detectBankBrand(pkg, full)
 
-        // Allow unknown packages ONLY if they clearly announce a bank/card transaction (e.g. bank sub-apps / carrier push)
+        // Allow unknown packages if they clearly announce a structured bank/credit transaction (e.g. OEM push relay)
         if (!supported) {
-            val clearBankAlert = detectedBrand.isNotEmpty() && STRONG_PAY_CONFIRM_REGEX.containsMatchIn(full)
+            val clearBankAlert = (detectedBrand.isNotEmpty() || STRUCTURED_BANK_ALERT_REGEX.containsMatchIn(full)) &&
+                STRONG_PAY_CONFIRM_REGEX.containsMatchIn(full)
             if (!clearBankAlert) {
                 return ParseDiagnosis(null, "ignored", "非支付/银行类应用")
             }
         }
 
-        // Strictly reject verification codes, yield reports, repayment reminders
         if (HARD_NOISE_REGEX.containsMatchIn(full)) {
             return ParseDiagnosis(null, "ignored", "验证码/营销/收益提醒（已过滤）")
         }
 
-        // Soft promo filter: reject pure promo push, but KEEP real payments that mention 立减金/优惠券!
         if (SOFT_PROMO_REGEX.containsMatchIn(full) && !STRONG_PAY_CONFIRM_REGEX.containsMatchIn(full)) {
             return ParseDiagnosis(null, "ignored", "纯优惠券/红包活动提醒（已过滤）")
         }
 
-        // For WeChat: strictly ignore normal friend/group chat notifications, and diagnose hidden details!
+        // For WeChat: allow WeChat Pay AND bank official account alerts (e.g. 招商银行信用卡), while strictly skipping friend chats!
+        var isWeChatBankOfficial = false
         if (pkg in WECHAT_PACKAGES) {
             if (b.contains("你收到了一条消息") || b.contains("条新消息") || b.contains("发来一条消息")) {
                 return ParseDiagnosis(null, "ignored", "微信未显示通知详情（去微信：我→设置→消息通知→打开「通知显示消息详情」）")
@@ -206,16 +222,15 @@ object PaymentParser {
                 b.contains("微信支付") || b.contains("已支付") || b.contains("支付成功") ||
                 b.contains("支付凭证") || b.contains("扣款") || b.contains("扣费") ||
                 b.contains("免密支付") || b.contains("自动扣款") || b.contains("付款")
-            if (!isPayNotice) {
+            isWeChatBankOfficial = WECHAT_BANK_TITLE_REGEX.containsMatchIn(t) || STRUCTURED_BANK_ALERT_REGEX.containsMatchIn(b)
+            if (!isPayNotice && !isWeChatBankOfficial) {
                 return ParseDiagnosis(null, "ignored", "微信普通聊天通知（已跳过）")
             }
-            // Common modern WeChat case: pushes only "微信支付凭证" without amount!
             if (extractAmountCents(full) == null && (b.contains("支付凭证") || b.contains("扣费凭证") || t.contains("微信支付"))) {
-                return ParseDiagnosis(null, "ignored", "微信仅推送了「支付凭证」不含金额（建议同时打开招行/银行App动账通知作为兜底）")
+                return ParseDiagnosis(null, "ignored", "微信仅推送了「支付凭证」不含金额（建议打开招行/银行App动账通知）")
             }
         }
 
-        // For SMS: must look like a real bank/payment transaction notice
         if (isSms) {
             val hasBankOrPay = detectedBrand.isNotEmpty() || full.contains("银行") ||
                 full.contains("支付宝") || full.contains("微信支付") || full.contains("云闪付") ||
@@ -231,7 +246,6 @@ object PaymentParser {
             return ParseDiagnosis(null, "ignored", "未检测到明确的支出/转入关键词")
         }
 
-        // Determine direction carefully (e.g. "招行向工行转出" -> out; "工行收到招行转入" -> in)
         val direction = when {
             hasIn && !hasOut -> "in"
             hasOut && !hasIn -> "out"
@@ -252,16 +266,18 @@ object PaymentParser {
             full.contains("信用卡") || full.contains("贷记卡") || full.contains("花呗") || full.contains("掌上生活")
 
         val channel = when {
-            pkg in WECHAT_PACKAGES -> "wechat"
+            pkg in WECHAT_PACKAGES -> if (isWeChatBankOfficial && (isCredit || bankBrand.isNotEmpty())) (if (isCredit) "bank_credit" else "bank") else "wechat"
             pkg in ALIPAY_PACKAGES -> "alipay"
             isSms -> if (isCredit) "bank_credit" else "sms"
             isCredit -> "bank_credit"
             else -> "bank"
         }
 
-        val merchant = extractMerchant(channel, bankBrand, direction, t, b, full)
-        val minuteBucket = timestampMs / 60_000L
-        val captureKey = sha256Short("$channel|$direction|$amountCents|$bankBrand|$cardLast4|$merchant|$minuteBucket")
+        val merchantRes = extractMerchantWithGenericFlag(channel, bankBrand, direction, t, b, full, isSelfTest)
+        val merchant = merchantRes.first
+        val needsClaim = direction == "out" && merchantRes.second && !full.contains("信用卡还款") && !full.contains("还信用卡")
+        val minuteBucket = if (isSelfTest) timestampMs / 1000L else timestampMs / 60_000L
+        val captureKey = sha256Short("$channel|$direction|$amountCents|$bankBrand|$cardLast4|$merchant|$minuteBucket|${if (isSelfTest) "t" else "r"}")
 
         val event = CapturedPaymentEvent(
             captureKey = captureKey,
@@ -272,11 +288,14 @@ object PaymentParser {
             bankBrand = bankBrand,
             cardLast4 = cardLast4,
             isCredit = isCredit,
+            needsClaim = needsClaim,
+            isSelfTest = isSelfTest,
             timestampMs = timestampMs,
             rawTitle = t.take(60),
             rawText = b.take(180)
         )
-        return ParseDiagnosis(event, "captured", "已识别 ${if (direction == "in") "转入" else "支出"} ¥${"%.2f".format(amountCents / 100.0)}")
+        val claimHint = if (needsClaim) "（待认领分类）" else ""
+        return ParseDiagnosis(event, "captured", "已识别 ${if (direction == "in") "转入" else "支出"} ¥${"%.2f".format(amountCents / 100.0)}$claimHint")
     }
 
     private fun detectBankBrand(pkg: String, full: String): String {
@@ -294,7 +313,6 @@ object PaymentParser {
     }
 
     internal fun extractAmountCents(full: String): Long? {
-        // Strip balance/limit/coupon segments first so we NEVER mistake balance or coupon for payment amount
         val cleaned = SECONDARY_AMOUNT_STRIP_REGEX.replace(full, " ")
         val ctxMatch = AMOUNT_WITH_CONTEXT_REGEX.find(cleaned)
         if (ctxMatch != null) {
@@ -318,14 +336,19 @@ object PaymentParser {
         return yuan * 100L + dec
     }
 
-    private fun extractMerchant(
+    /** Returns Pair(merchantName, isGenericBlindNotice) */
+    private fun extractMerchantWithGenericFlag(
         channel: String,
         bankBrand: String,
         direction: String,
         title: String,
         body: String,
-        full: String
-    ): String {
+        full: String,
+        isSelfTest: Boolean
+    ): Pair<String, Boolean> {
+        if (isSelfTest) {
+            return Pair("${if (bankBrand.isNotEmpty()) bankBrand else "本机"}消费 [测试]", true)
+        }
         val patterns = listOf(
             Regex("(?:商户|收款方|收款人|对方户名|对方|交易场所|消费地点)[：:\\s]+([^，,。；;\\n（）()]{2,26})"),
             Regex("(?:向|在|于)\\s*([^，,。；;\\n]{2,22}?)(?:付款|支付|消费|扣款|缴费)"),
@@ -337,25 +360,26 @@ object PaymentParser {
                 val cand = m.groupValues[1].trim()
                     .replace(Regex("^(?:财付通|微信支付|支付宝|快捷支付)[-—:：\\s]*"), "")
                     .trim()
-                if (cand.length >= 2 && !cand.all { it.isDigit() }) {
-                    return cand.take(24)
+                if (cand.length >= 2 && !cand.all { it.isDigit() } && cand !in setOf("您尾号", "信用卡", "储蓄卡")) {
+                    return Pair(cand.take(24), false)
                 }
             }
         }
         if (full.contains("停车") || full.contains("泊车") || full.contains("车场")) {
-            return if (channel == "alipay") "支付宝自动停车缴费" else "停车缴费"
+            return Pair(if (channel == "alipay") "支付宝自动停车缴费" else "停车缴费", false)
         }
         if (direction == "in") {
-            return if (bankBrand.isNotEmpty()) "${bankBrand}转入" else "银行转入"
+            return Pair(if (bankBrand.isNotEmpty()) "${bankBrand}转入" else "银行转入", false)
         }
         if (full.contains("转出") || full.contains("转账") || full.contains("汇出")) {
-            return if (bankBrand.isNotEmpty()) "${bankBrand}转账支出" else "银行转账支出"
+            return Pair(if (bankBrand.isNotEmpty()) "${bankBrand}转账支出" else "银行转账支出", true)
         }
-        return when (channel) {
+        val fallback = when (channel) {
             "wechat" -> "微信支付"
             "alipay" -> "支付宝消费"
-            else -> if (bankBrand.isNotEmpty()) "${bankBrand}消费" else title.ifEmpty { "银行动账消费" }.take(20)
+            else -> if (bankBrand.isNotEmpty()) "${bankBrand}消费" else "银行卡消费"
         }
+        return Pair(fallback, true)
     }
 
     private fun sha256Short(input: String): String {

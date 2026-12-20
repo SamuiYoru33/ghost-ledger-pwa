@@ -350,10 +350,13 @@ function createFreshState() {
       { id: 'acc_credit', name: '信用卡',   last4: '', type: 'credit', enabled: false, archived: false, bindNote: '', dueDay: 22, initialDebt: 0, initialDebtCents: 0, reconciledDebtCents: null, reconciledAt: null, verifiedAt: null }
     ],
     fixedBills: [],
+    eveningReminderEnabled: true,
+    eveningReminderHour: 21,
     learnedRules: {
       selfCardLast4s: [],
       essentialMerchants: ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码', '停车', '泊车'],
-      guardCategories: []
+      guardCategories: [],
+      claimPatterns: []
     },
     recentAutoCaptures: [],
     transactions: []
@@ -480,6 +483,9 @@ function normalizeStateInPlace(s) {
   if (!Array.isArray(s.learnedRules.selfCardLast4s)) s.learnedRules.selfCardLast4s = [];
   if (!Array.isArray(s.learnedRules.essentialMerchants)) s.learnedRules.essentialMerchants = ['盒马', '山姆', '永辉', '沃尔玛', '地铁', '乘车码', '停车', '泊车'];
   if (!Array.isArray(s.learnedRules.guardCategories)) s.learnedRules.guardCategories = [];
+  if (!Array.isArray(s.learnedRules.claimPatterns)) s.learnedRules.claimPatterns = [];
+  if (typeof s.eveningReminderEnabled !== 'boolean') s.eveningReminderEnabled = true;
+  if (typeof s.eveningReminderHour !== 'number' || s.eveningReminderHour < 18 || s.eveningReminderHour > 23) s.eveningReminderHour = 21;
   s.learnedRules.guardCategories.forEach(g => {
     if (g && g.category) g.category = normalizeCategory(g.category);
   });
@@ -4054,23 +4060,45 @@ function commitImportStaging() {
       if (!s.learnedRules.essentialMerchants.includes(kw)) s.learnedRules.essentialMerchants.push(kw);
     }
 
-    // 2) Enrich existing cross-channel matched records (e.g. attach platform merchant or evidence)
+    // 2) Enrich existing cross-channel matched records (including blind needsClaim auto-captures!)
+    const genericBlindRe = /快捷支付|财付通|支付宝消费|微信支付|银行卡消费|消费$|转账支出$/;
     stagingResult.highlights.forEach(h => {
       if (h.matchedTxId) {
         const ex = s.transactions.find(t => t.id === h.matchedTxId);
         if (ex) {
-          if (h.enrichMerchant && /快捷支付|财付通|支付宝|消费$/.test(ex.merchant || '')) {
+          if (h.enrichMerchant && (ex.needsClaim || genericBlindRe.test(ex.merchant || ''))) {
             ex.merchant = h.enrichMerchant;
+            ex.category = classifyMerchant(h.enrichMerchant, h.enrichMerchant);
+            ex.needsClaim = false;
           }
           ex.evidenceCount = (ex.evidenceCount || 1) + 1;
         }
       }
     });
 
-    // 3) Insert normal records
+    // 3) Insert normal records — or upgrade a matching same-day blind needsClaim auto-capture in-place!
+    const enrichedIds = new Set();
     stagingResult.normals.forEach((n, idx) => {
       const acc = resolveOrAutoCreateAccount(n.payMethod, n.fileChannel, s.accounts, s.learnedRules.selfCardLast4s, s.defaultAccountId);
       const cents = typeof n.amountCents === 'number' ? n.amountCents : toCents(n.amount, 0);
+      const nDay = (n.date || '').slice(0, 10);
+      const blindMatch = nDay ? s.transactions.find(t =>
+        t.kind === 'expense' &&
+        t.source === 'auto' &&
+        (t.needsClaim || genericBlindRe.test(t.merchant || '')) &&
+        !enrichedIds.has(t.id) &&
+        txCents(t) === cents &&
+        (t.date || '').slice(0, 10) === nDay
+      ) : null;
+      if (blindMatch && n.merchant && !genericBlindRe.test(n.merchant)) {
+        blindMatch.merchant = n.merchant;
+        blindMatch.category = normalizeCategory(n.category || classifyMerchant(n.merchant, n.merchant));
+        blindMatch.needsClaim = false;
+        blindMatch.sourceFile = n.sourceFile || blindMatch.sourceFile;
+        blindMatch.sourceTxId = n.sourceTxId || blindMatch.sourceTxId;
+        enrichedIds.add(blindMatch.id);
+        return;
+      }
       s.transactions.unshift({
         id: `imp_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
         batchId,
@@ -4200,6 +4228,11 @@ function renderMemoryChips() {
   state.learnedRules.guardCategories.forEach(g => chips.push({
     label: `「${normalizeCategory(g.category)}」≥${formatMoney(thCents, { trimZeroCents: true })} 轻提醒`,
     remove: () => commitMutation(s => { s.learnedRules.guardCategories = s.learnedRules.guardCategories.filter(x => normalizeCategory(x.category) !== normalizeCategory(g.category)); })
+  }));
+
+  (state.learnedRules.claimPatterns || []).forEach(p => chips.push({
+    label: `${formatMoney(p.amountCents, { trimZeroCents: true })} → ${p.merchant}${p.autoApply ? '（自动认领）' : ''}`,
+    remove: () => commitMutation(s => { s.learnedRules.claimPatterns = (s.learnedRules.claimPatterns || []).filter(x => x.id !== p.id); })
   }));
 
   document.getElementById('memoryCountBadge').textContent = `${chips.length} 条`;
@@ -4875,6 +4908,7 @@ function openEditTxModal(txId) {
                 target.accountId = accSel.value;
                 target.category = catSel.value;
                 target.feeling = feelSel.value;
+                target.needsClaim = false;
               }
               s.transactions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             })) {
@@ -5036,15 +5070,18 @@ function renderHome() {
     if (importedDates.length > 0) {
       covEl.textContent = `最近导账单覆盖至 ${importedDates[importedDates.length - 1]}` + (autoCount > 0 ? ` · 自动抓账 ${autoCount} 笔` : '');
     } else if (autoCount > 0) {
-      covEl.textContent = `已自动抓账 ${autoCount} 笔 · 月底可丢主力账单兜底去重`;
+      covEl.textContent = `已自动记下 ${autoCount} 笔 · 每天睡前 5 秒认领，每周可导账单兜底`;
     } else if (state.transactions.length > 0) {
-      covEl.textContent = '漏记几天没关系，连记几笔或月底导账单补齐';
+      covEl.textContent = '漏记几天没关系，每周顺手导一次账单自动补齐';
     } else {
       covEl.textContent = '';
     }
   }
 
   document.getElementById('quickInput').placeholder = '记一笔，如 地铁6 午饭28';
+
+  // Smart 1-Tap Claim Card for blind auto-captured notifications
+  renderHomeClaimCard();
 
   // Module 1: Today's Spend (don't scream red overspend when paying monthly rent/fixed bills!)
   const todayISO = getTodayISO();
@@ -5308,6 +5345,9 @@ function renderLedger() {
           el('span', null, `${(t.date || '').slice(5)} · ${acc ? acc.name : '默认'}`),
           el('span', { style: 'padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);' }, normalizeCategory(t.category))
         ];
+        if (t.needsClaim) {
+          metaRow.push(el('span', { style: 'padding:1px 7px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); font-weight:600;' }, '待认领'));
+        }
         if (f.id !== 'neutral') {
           metaRow.push(el('span', { style: `padding:1px 7px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;` }, f.label));
         }
@@ -5628,6 +5668,255 @@ function buildReflectionPromptNode(pendingRef, todayISO, isHomeCompact = false) 
       }, '先跳过') : null
     )
   );
+}
+
+// ==================== SMART 1-TAP CLAIMING & RECURRING HABIT ENGINE ====================
+let claimCardSnoozed = false;
+let claimCustomInputOpenTxId = null;
+
+const QUICK_CLAIM_PRESETS = [
+  { emoji: '🍜', label: '餐饮', merchant: '日常餐饮', category: '餐饮美食', feeling: 'neutral' },
+  { emoji: '☕', label: '咖啡', merchant: '咖啡茶饮', category: '咖啡茶饮', feeling: 'neutral' },
+  { emoji: '🚗', label: '停车/交通', merchant: '停车/出行', category: '交通出行', feeling: 'essential' },
+  { emoji: '🛒', label: '超市', merchant: '超市日用', category: '超市便利', feeling: 'essential' },
+  { emoji: '🛍', label: '网购', merchant: '网购消费', category: '网购服饰', feeling: 'try' },
+  { emoji: '🏠', label: '居家', merchant: '居家日常', category: '居家通讯', feeling: 'essential' }
+];
+
+function getHourBucket(dateStr) {
+  const m = String(dateStr || '').match(/\s(\d{2}):\d{2}/);
+  if (!m) return 'any';
+  const h = Number(m[1]);
+  if (h >= 5 && h <= 10) return 'morning';
+  if (h >= 11 && h <= 14) return 'lunch';
+  if (h >= 15 && h <= 16) return 'afternoon';
+  if (h >= 17 && h <= 21) return 'evening';
+  return 'night';
+}
+
+function findSmartClaimPattern(amountCents, dateStr, patterns) {
+  if (!Array.isArray(patterns) || !amountCents) return null;
+  const bucket = getHourBucket(dateStr);
+  // 1. Exact amount + same time-of-day window (e.g. evening ¥15 parking, morning ¥18 coffee)
+  const exactWindow = patterns.find(p => p.amountCents === amountCents && (p.hourBucket === bucket || p.hourBucket === 'any'));
+  if (exactWindow) return exactWindow;
+  // 2. Exact amount across any time if marked autoApply or confirmed >= 2 times
+  return patterns.find(p => p.amountCents === amountCents && (p.autoApply || (p.count || 0) >= 2)) || null;
+}
+
+function recordClaimPatternInState(s, amountCents, dateStr, merchant, category, feeling, rememberHabit) {
+  if (!amountCents || !merchant) return;
+  if (!Array.isArray(s.learnedRules.claimPatterns)) s.learnedRules.claimPatterns = [];
+  const bucket = getHourBucket(dateStr);
+  const existing = s.learnedRules.claimPatterns.find(p =>
+    p.amountCents === amountCents && (p.hourBucket === bucket || p.merchant === merchant)
+  );
+  if (existing) {
+    existing.merchant = merchant;
+    existing.category = normalizeCategory(category);
+    existing.feeling = normalizeFeeling(feeling);
+    existing.count = (existing.count || 1) + 1;
+    if (rememberHabit || existing.count >= 2) existing.autoApply = true;
+    if (existing.hourBucket !== bucket) existing.hourBucket = 'any';
+  } else if (rememberHabit) {
+    s.learnedRules.claimPatterns.unshift({
+      id: `cp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      amountCents,
+      hourBucket: bucket,
+      merchant,
+      category: normalizeCategory(category),
+      feeling: normalizeFeeling(feeling),
+      count: 1,
+      autoApply: true
+    });
+  } else {
+    // Passively remember 1st claim so next time the same amount+time arrives we can show "✨ 猜是：..."
+    s.learnedRules.claimPatterns.unshift({
+      id: `cp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      amountCents,
+      hourBucket: bucket,
+      merchant,
+      category: normalizeCategory(category),
+      feeling: normalizeFeeling(feeling),
+      count: 1,
+      autoApply: false
+    });
+  }
+  if (s.learnedRules.claimPatterns.length > 40) {
+    s.learnedRules.claimPatterns = s.learnedRules.claimPatterns.slice(0, 40);
+  }
+}
+
+function applyClaimToTransaction(txId, merchant, category, feeling, rememberHabit) {
+  let claimedAmt = 0;
+  const ok = commitMutation(s => {
+    const t = s.transactions.find(x => x.id === txId);
+    if (!t) return;
+    claimedAmt = txCents(t);
+    t.merchant = merchant;
+    t.category = normalizeCategory(category);
+    if (feeling) t.feeling = normalizeFeeling(feeling);
+    t.needsClaim = false;
+    recordClaimPatternInState(s, claimedAmt, t.date, merchant, t.category, t.feeling, rememberHabit);
+  });
+  if (ok) {
+    claimCustomInputOpenTxId = null;
+    renderAll();
+    showToast(rememberHabit
+      ? `已认领为「${merchant}」· 下次同金额将自动记 ✓`
+      : `已归类为「${merchant}」✓`
+    );
+  }
+}
+
+function syncNativeUnclaimedCount() {
+  const unclaimed = state.transactions.filter(t => t.kind === 'expense' && t.needsClaim && !t.isSelfTest).length;
+  try { window.GhostAndroid?.syncUnclaimedCount?.(unclaimed); } catch (e) {}
+  return unclaimed;
+}
+
+function renderHomeClaimCard() {
+  const card = document.getElementById('homeClaimCard');
+  syncNativeUnclaimedCount();
+  if (!card) return;
+  clearChildren(card);
+
+  const pendingList = state.transactions.filter(t => t.kind === 'expense' && t.needsClaim);
+  if (pendingList.length === 0 || claimCardSnoozed) {
+    card.classList.add('hidden');
+    return;
+  }
+
+  const tx = pendingList[0];
+  const acc = state.accounts.find(a => a.id === tx.accountId);
+  const cents = txCents(tx);
+  const smartGuess = findSmartClaimPattern(cents, tx.date, state.learnedRules.claimPatterns);
+  let rememberHabit = cents <= 5000; // Recurring small amounts (e.g. parking ¥15, coffee ¥18) default-checked
+
+  card.classList.remove('hidden');
+
+  // Header row
+  card.appendChild(
+    el('div', { className: 'row-between', style: 'gap:8px;' },
+      el('div', { className: 'row-center text-xs font-semibold', style: 'gap:5px; color:var(--accent-lavender);' },
+        el('span', null, tx.isSelfTest ? '🧪 收到一条测试通知' : `⚡ 抓到 ${pendingList.length} 笔消费，点一下标分类`)
+      ),
+      tx.isSelfTest
+        ? el('button', {
+            type: 'button',
+            className: 'text-2xs font-medium',
+            style: 'color:var(--accent-warm); padding:2px 6px;',
+            onClick: () => {
+              if (commitMutation(s => { s.transactions = s.transactions.filter(x => x.id !== tx.id); })) {
+                renderAll();
+                showToast('测试记录已清除 ✓');
+              }
+            }
+          }, '删除测试记录')
+        : el('button', {
+            type: 'button',
+            className: 'text-2xs text-muted',
+            style: 'padding:2px 6px;',
+            onClick: () => { claimCardSnoozed = true; renderHomeClaimCard(); }
+          }, '稍后再说')
+    )
+  );
+
+  // Transaction info line
+  const stamp = (tx.date || '').slice(5);
+  card.appendChild(
+    el('div', { className: 'row-between text-xs', style: 'padding:2px 0;' },
+      el('span', { className: 'text-sub truncate' }, `${stamp} · ${acc ? getAccLabel(acc) : tx.merchant}`),
+      el('span', { className: 'text-sm font-semibold tabular-nums', style: 'flex-shrink:0;' }, formatMoney(cents))
+    )
+  );
+
+  // Smart Guess Pill (if habit matched!)
+  if (smartGuess) {
+    card.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'btn-sage btn-tactile',
+        style: 'width:100%; justify-content:space-between; padding:9px 13px; font-size:12px;',
+        onClick: () => applyClaimToTransaction(tx.id, smartGuess.merchant, smartGuess.category, smartGuess.feeling, true)
+      },
+        el('span', null, `✨ 猜是：${smartGuess.merchant}（${smartGuess.category}）`),
+        el('span', { style: 'opacity:0.9;' }, '确认 ✓')
+      )
+    );
+  }
+
+  // 1-tap category pills
+  const pillGrid = el('div', { className: 'row-wrap', style: 'gap:6px;' });
+  QUICK_CLAIM_PRESETS.forEach(p => {
+    pillGrid.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'pill-btn btn-tactile',
+        style: 'background-color:var(--bg-subtle); color:var(--text-main); padding:6px 11px;',
+        onClick: () => applyClaimToTransaction(tx.id, p.merchant, p.category, p.feeling, rememberHabit)
+      }, `${p.emoji} ${p.label}`)
+    );
+  });
+  card.appendChild(pillGrid);
+
+  // Remember recurring habit toggle + Custom note input toggle
+  const rememberBtn = el('button', {
+    type: 'button',
+    className: 'text-2xs',
+    style: `display:inline-flex; align-items:center; gap:5px; padding:4px 0; color:${rememberHabit ? 'var(--accent-sage)' : 'var(--text-muted)'}; font-weight:${rememberHabit ? '600' : '400'};`,
+    onClick: () => {
+      rememberHabit = !rememberHabit;
+      rememberBtn.textContent = `${rememberHabit ? '☑' : '☐'} 记住 ${formatMoney(cents, { trimZeroCents: true })} 的习惯，下次自动记`;
+      rememberBtn.style.color = rememberHabit ? 'var(--accent-sage)' : 'var(--text-muted)';
+      rememberBtn.style.fontWeight = rememberHabit ? '600' : '400';
+    }
+  }, `${rememberHabit ? '☑' : '☐'} 记住 ${formatMoney(cents, { trimZeroCents: true })} 的习惯，下次自动记`);
+
+  const customToggleBtn = el('button', {
+    type: 'button',
+    className: 'text-2xs font-medium',
+    style: 'color:var(--accent-lavender); padding:4px 2px;',
+    onClick: () => {
+      claimCustomInputOpenTxId = claimCustomInputOpenTxId === tx.id ? null : tx.id;
+      renderHomeClaimCard();
+    }
+  }, claimCustomInputOpenTxId === tx.id ? '收起' : '写一句…');
+
+  card.appendChild(
+    el('div', { className: 'row-between', style: 'padding-top:4px; border-top:1px solid var(--border-hairline);' },
+      rememberBtn,
+      customToggleBtn
+    )
+  );
+
+  // Optional inline custom note box (e.g. "下班停车费" / "复古卫衣")
+  if (claimCustomInputOpenTxId === tx.id) {
+    const inp = el('input', {
+      type: 'text',
+      className: 'input-box text-xs',
+      style: 'flex:1; min-width:0; padding:7px 10px;',
+      placeholder: '买了啥？如 停车费 / 瑞幸 / 卫衣'
+    });
+    const submitCustom = () => {
+      const txt = inp.value.trim();
+      if (!txt) return;
+      const cat = classifyMerchant(txt, txt);
+      const isEss = /停车|泊车|车场|地铁|公交|房租|物业|水电|超市/.test(txt);
+      applyClaimToTransaction(tx.id, txt, cat, isEss ? 'essential' : 'neutral', rememberHabit);
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); submitCustom(); }
+    });
+    card.appendChild(
+      el('div', { className: 'row-center', style: 'gap:6px; margin-top:2px;' },
+        inp,
+        el('button', { type: 'button', className: 'btn-primary btn-tactile', style: 'padding:7px 12px; font-size:12px;', onClick: submitCustom }, '保存')
+      )
+    );
+    setTimeout(() => inp.focus(), 40);
+  }
 }
 
 function renderHomeReflectionCard() {
@@ -6484,10 +6773,27 @@ function ingestCapturedPaymentEvents(events, silent = false) {
         }
       }
 
-      // CASE D: Standard real expense (WeChat, Alipay auto-parking, ICBC rent transfer out, etc.)
-      const category = classifyMerchant(fullHintText, cleanedMerchant);
-      const isEssential = /停车|泊车|车场|地铁|乘车码|公交|高速|ETC|房租|房贷|水电|燃气|物业/.test(fullHintText)
+      // CASE D: Standard real expense — auto-apply learned recurring habit if blind notice matches!
+      const genericBlindRe = /^(微信支付|支付宝消费|自动捕获消费|快捷支付|财付通|银行卡消费|招行消费|工行消费|建行消费|中行消费|农行消费|交行消费|银行动账消费)$/;
+      const isBlindNotice = Boolean(ev.needsClaim) || genericBlindRe.test(cleanedMerchant);
+      const autoHabit = isBlindNotice && !ev.isSelfTest
+        ? findSmartClaimPattern(amountCents, dateStr, s.learnedRules.claimPatterns)
+        : null;
+
+      let finalMerchant = cleanedMerchant;
+      let category = classifyMerchant(fullHintText, cleanedMerchant);
+      let isEssential = /停车|泊车|车场|地铁|乘车码|公交|高速|ETC|房租|房贷|水电|燃气|物业/.test(fullHintText)
         || s.learnedRules.essentialMerchants.some(kw => fullHintText.includes(kw));
+      let feeling = isEssential ? 'essential' : 'neutral';
+      let needsClaim = isBlindNotice;
+
+      if (autoHabit && autoHabit.autoApply) {
+        finalMerchant = autoHabit.merchant;
+        category = normalizeCategory(autoHabit.category);
+        feeling = normalizeFeeling(autoHabit.feeling);
+        needsClaim = false;
+        autoHabit.count = (autoHabit.count || 1) + 1;
+      }
 
       const txId = `t_auto_${tsMs}_${Math.random().toString(36).slice(2, 5)}`;
       s.transactions.unshift({
@@ -6499,20 +6805,23 @@ function ingestCapturedPaymentEvents(events, silent = false) {
         captureTsMs: tsMs,
         date: dateStr,
         createdAtAfterReconcile: getNowLocalISO(),
-        merchant: cleanedMerchant,
+        merchant: finalMerchant,
         amount: centsToYuan(amountCents),
         amountCents,
         category,
         accountId: acc ? acc.id : s.defaultAccountId,
-        feeling: isEssential ? 'essential' : 'neutral',
+        feeling,
+        needsClaim,
+        isSelfTest: Boolean(ev.isSelfTest),
         reflection: null
       });
+      if (needsClaim) claimCardSnoozed = false;
       createdIds.push(txId);
       added++;
       s.recentAutoCaptures.unshift({
         txId,
         time: dateStr,
-        summary: `${cleanedMerchant} ${formatMoney(amountCents)}（${acc ? acc.name : '默认'}）`
+        summary: `${finalMerchant} ${formatMoney(amountCents)}（${acc ? acc.name : '默认'}${autoHabit && autoHabit.autoApply ? ' · 按习惯自动认领' : (needsClaim ? ' · 待认领' : '')}）`
       });
     }
 
@@ -6558,6 +6867,7 @@ function syncAndroidCaptureQueue(silentWhenEmpty = true) {
 
 function friendlyPkgName(pkg) {
   const p = String(pkg || '').toLowerCase();
+  if (p === 'self_test') return '本机自测';
   if (p === 'com.tencent.mm') return '微信';
   if (p === 'com.eg.android.alipaygphone') return '支付宝';
   if (p === 'cmb.pb') return '招商银行';
@@ -6733,6 +7043,18 @@ function renderAndroidCaptureUI() {
     if (diagPanel && !diagPanel.classList.contains('hidden')) {
       renderAndroidDiagnostics();
     }
+
+    // Sync evening claim reminder toggle & hour selector
+    const evBtn = document.getElementById('eveningReminderToggleBtn');
+    const evSel = document.getElementById('eveningReminderHourSelect');
+    if (evSel) evSel.value = String(state.eveningReminderHour || 21);
+    if (evBtn) {
+      const on = Boolean(state.eveningReminderEnabled);
+      evBtn.textContent = on ? '已开启 ✓' : '已关闭';
+      evBtn.style.backgroundColor = on ? 'var(--accent-sage-soft)' : 'var(--bg-subtle)';
+      evBtn.style.color = on ? 'var(--accent-sage)' : 'var(--text-muted)';
+      evBtn.style.borderColor = 'transparent';
+    }
   }
 
   if (settingsCard) {
@@ -6869,6 +7191,33 @@ function bindStaticDOMEvents() {
   on('clearAndroidDiagBtn', 'click', () => {
     try { window.GhostAndroid?.clearCaptureDiagnostics?.(); } catch (e) {}
     renderAndroidDiagnostics();
+  });
+  on('runAndroidSelfTestBtn', 'click', () => {
+    try {
+      const ok = window.GhostAndroid?.scheduleSelfTestNotification?.(5);
+      showToast(ok === false
+        ? '请先允许幽灵记发送本机通知，再点一次测试'
+        : '5 秒后手机将弹出一条招行测试通知，现在可切回桌面测后台！');
+    } catch (e) {
+      showToast('当前环境不支持原生自测通知');
+    }
+  });
+  on('eveningReminderToggleBtn', 'click', () => {
+    const nextEnabled = !state.eveningReminderEnabled;
+    const hour = state.eveningReminderHour || 21;
+    if (commitMutation(s => { s.eveningReminderEnabled = nextEnabled; })) {
+      try { window.GhostAndroid?.setEveningReminderConfig?.(nextEnabled, hour); } catch (e) {}
+      renderAndroidCaptureUI();
+      showToast(nextEnabled ? `已开启每晚 ${hour}:00 认领轻提醒（仅待认领时提醒）` : '已关闭晚间认领提醒');
+    }
+  });
+  on('eveningReminderHourSelect', 'change', (e) => {
+    const hour = Number(e.target.value) || 21;
+    if (commitMutation(s => { s.eveningReminderHour = hour; })) {
+      try { window.GhostAndroid?.setEveningReminderConfig?.(Boolean(state.eveningReminderEnabled), hour); } catch (e) {}
+      renderAndroidCaptureUI();
+      showToast(`晚间认领提醒已调整为 ${hour}:00`);
+    }
   });
   on('settingsAndroidPermBtn', 'click', () => { try { window.GhostAndroid?.openNotificationListenerSettings(); } catch (e) {} });
   on('settingsAndroidBatteryBtn', 'click', () => { try { window.GhostAndroid?.openBatteryOptimizationSettings(); } catch (e) {} });

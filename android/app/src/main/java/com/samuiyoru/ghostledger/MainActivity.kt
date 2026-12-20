@@ -1,5 +1,6 @@
 package com.samuiyoru.ghostledger
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -10,6 +11,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.webkit.JavascriptInterface
@@ -29,6 +32,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -36,6 +40,30 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupContent: String? = null
     private var isDarkTheme: Boolean = false
+    private var pendingSelfTestDelaySec: Int = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            if (pendingSelfTestDelaySec > 0) {
+                val delay = pendingSelfTestDelaySec
+                pendingSelfTestDelaySec = 0
+                triggerSelfTestDelayed(delay)
+            }
+            val enabled = CaptureQueueStore.isEveningReminderEnabled(applicationContext)
+            val hour = CaptureQueueStore.getEveningReminderHour(applicationContext)
+            if (enabled) {
+                EveningReminderReceiver.scheduleEveningReminder(applicationContext, true, hour)
+            }
+        } else {
+            pendingSelfTestDelaySec = 0
+        }
+        webView.post {
+            webView.evaluateJavascript("if (window.renderAndroidCaptureUI) { window.renderAndroidCaptureUI(); }", null)
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -89,11 +117,18 @@ class MainActivity : AppCompatActivity() {
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         applySystemBarsTheme(false)
+        EveningReminderReceiver.ensureChannels(applicationContext)
+        if (CaptureQueueStore.isEveningReminderEnabled(applicationContext)) {
+            EveningReminderReceiver.scheduleEveningReminder(
+                applicationContext,
+                true,
+                CaptureQueueStore.getEveningReminderHour(applicationContext)
+            )
+        }
 
         webView = WebView(this)
         setContentView(webView)
 
-        // Ensure Android 15 / ColorOS 15 status bar, gesture bar, and keyboard NEVER overlap app chrome
         ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
@@ -124,7 +159,6 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest
             ): WebResourceResponse? {
                 val res = assetLoader.shouldInterceptRequest(request.url) ?: return null
-                // Fix Android URLConnection missing MIME type for ES module .mjs files (e.g. pdf.min.mjs)
                 val path = request.url.path.orEmpty()
                 if (path.endsWith(".mjs", ignoreCase = true) || path.endsWith(".js", ignoreCase = true)) {
                     res.mimeType = "application/javascript"
@@ -142,7 +176,6 @@ class MainActivity : AppCompatActivity() {
                 this@MainActivity.filePathCallback?.onReceiveValue(null)
                 this@MainActivity.filePathCallback = filePathCallback
 
-                // Strictly use ACTION_OPEN_DOCUMENT with pure document/archive MIME types so ColorOS NEVER opens Gallery/Camera!
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -171,7 +204,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Intercept Android system back gesture: close open modal or navigate back to Home tab before exiting app
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 webView.evaluateJavascript(
@@ -198,7 +230,6 @@ class MainActivity : AppCompatActivity() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        // Ask Android/ColorOS to rebind NotificationListenerService whenever permission is enabled
         if (isListenerEnabled()) {
             requestServiceRebind()
         }
@@ -211,6 +242,16 @@ class MainActivity : AppCompatActivity() {
             unregisterReceiver(captureReceiver)
         } catch (_: Exception) {
         }
+    }
+
+    private fun triggerSelfTestDelayed(delaySeconds: Int) {
+        val safeSec = delaySeconds.coerceIn(1, 20)
+        // Schedule via BOTH AlarmManager (works even if user switches to home screen) and Handler fallback
+        EveningReminderReceiver.scheduleSelfTestNotification(applicationContext, safeSec)
+        mainHandler.postDelayed({
+            // Only fires if alarm didn't already run or app is foregrounded; notification ID deduplicates cleanly
+            EveningReminderReceiver.postSelfTestNow(applicationContext)
+        }, (safeSec * 1000L) + 400L)
     }
 
     private fun applySystemBarsTheme(dark: Boolean) {
@@ -280,6 +321,52 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun syncUnclaimedCount(count: Int) {
+            CaptureQueueStore.setUnclaimedCount(applicationContext, count)
+        }
+
+        @JavascriptInterface
+        fun getEveningReminderConfigJson(): String {
+            return JSONObject().apply {
+                put("enabled", CaptureQueueStore.isEveningReminderEnabled(applicationContext))
+                put("hour", CaptureQueueStore.getEveningReminderHour(applicationContext))
+                put("hasNotifPermission", EveningReminderReceiver.hasNotificationPermission(applicationContext))
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun setEveningReminderConfig(enabled: Boolean, hour: Int): Boolean {
+            CaptureQueueStore.setEveningReminderConfig(applicationContext, enabled, hour)
+            EveningReminderReceiver.scheduleEveningReminder(applicationContext, enabled, hour)
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !EveningReminderReceiver.hasNotificationPermission(applicationContext)
+            ) {
+                runOnUiThread {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun scheduleSelfTestNotification(delaySeconds: Int): Boolean {
+            val safeSec = delaySeconds.coerceIn(1, 20)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !EveningReminderReceiver.hasNotificationPermission(applicationContext)
+            ) {
+                pendingSelfTestDelaySec = safeSec
+                runOnUiThread {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                return false
+            }
+            runOnUiThread {
+                triggerSelfTestDelayed(safeSec)
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun setStatusBarTheme(dark: Boolean) {
             runOnUiThread {
                 applySystemBarsTheme(dark)
@@ -340,6 +427,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.1-android"
+        fun getAppVersion(): String = "v9.2-android"
     }
 }

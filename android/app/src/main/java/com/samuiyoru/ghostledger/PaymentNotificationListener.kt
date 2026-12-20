@@ -2,7 +2,6 @@ package com.samuiyoru.ghostledger
 
 import android.app.Notification
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -25,14 +24,18 @@ class PaymentNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        val pkg = sbn.packageName ?: return
-        if (pkg == packageName) return
-
-        // Mark service active whenever notifications are being delivered
-        CaptureQueueStore.setListenerConnected(applicationContext, true)
-
+        val rawPkg = sbn.packageName ?: return
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: Bundle.EMPTY
+        val isSelfTest = extras.getBoolean(EveningReminderReceiver.EXTRA_SELF_TEST_MARKER, false)
+
+        // Ignore our own non-test notifications (such as the evening reminder!)
+        if (rawPkg == packageName && !isSelfTest) return
+
+        // Mark service active whenever notifications are delivered
+        CaptureQueueStore.setListenerConnected(applicationContext, true)
+
+        val pkg = if (isSelfTest) "cmb.pb" else rawPkg
         val extracted = extractNotificationText(notification, extras)
         val title = extracted.first
         val body = extracted.second
@@ -40,10 +43,9 @@ class PaymentNotificationListener : NotificationListenerService() {
 
         val supported = PaymentParser.isSupportedPackage(pkg)
         val likelyFinancial = PaymentParser.isLikelyFinancialText(title, body)
-        if (!supported && !likelyFinancial) return
+        if (!supported && !likelyFinancial && !isSelfTest) return
 
         val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
-        // Only skip empty summary shells without digits (ColorOS / WeChat sometimes puts real text lines on group summary)
         if (isGroupSummary && !combined.any { it.isDigit() }) return
 
         val tsMs = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
@@ -51,16 +53,16 @@ class PaymentNotificationListener : NotificationListenerService() {
             pkg = pkg,
             title = title,
             text = body,
-            timestampMs = tsMs
+            timestampMs = tsMs,
+            isSelfTest = isSelfTest
         )
 
         val event = diag.event
         if (event == null) {
-            // Log local-only diagnosis for supported payment/bank apps or clear financial notices
             if (supported || likelyFinancial) {
                 CaptureQueueStore.recordDiagnostic(
                     context = applicationContext,
-                    pkg = pkg,
+                    pkg = rawPkg,
                     title = title,
                     textPreview = body,
                     status = "ignored",
@@ -74,7 +76,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         val inserted = CaptureQueueStore.enqueue(applicationContext, event)
         CaptureQueueStore.recordDiagnostic(
             context = applicationContext,
-            pkg = pkg,
+            pkg = if (isSelfTest) "self_test" else rawPkg,
             title = title,
             textPreview = body,
             status = if (inserted) "captured" else "duplicate",
@@ -100,12 +102,10 @@ class PaymentNotificationListener : NotificationListenerService() {
         val title = titleParts.joinToString(" ")
 
         val bodyCandidates = linkedSetOf<String>()
-        // 1. MessagingStyle messages (Android 11-15 WeChat / SMS / ColorOS)
         try {
             @Suppress("DEPRECATION")
             val msgParcelables = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
             if (msgParcelables != null) {
-                // Take latest messages first so newest payment wins
                 for (i in msgParcelables.indices.reversed()) {
                     val b = msgParcelables[i] as? Bundle ?: continue
                     val sender = b.getCharSequence("sender")?.toString()?.trim().orEmpty()
@@ -121,7 +121,6 @@ class PaymentNotificationListener : NotificationListenerService() {
         } catch (_: Exception) {
         }
 
-        // 2. InboxStyle textLines (stacked WeChat / Alipay / Bank alerts)
         try {
             val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             if (lines != null) {
@@ -133,7 +132,6 @@ class PaymentNotificationListener : NotificationListenerService() {
         } catch (_: Exception) {
         }
 
-        // 3. Standard BigText / Text / SubText / Summary / TickerText
         listOf(
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
             extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
@@ -145,12 +143,10 @@ class PaymentNotificationListener : NotificationListenerService() {
             if (clean.isNotEmpty()) bodyCandidates.add(clean)
         }
 
-        // Prefer the richest text candidate containing digits/currency, fallback to joined text
         val bestBody = bodyCandidates.firstOrNull { it.any { ch -> ch.isDigit() } && it.length >= 6 }
             ?: bodyCandidates.maxByOrNull { it.length }
             ?: ""
 
-        // If another candidate has extra info (e.g. subtext or merchant), append briefly
         val combinedBody = if (bodyCandidates.size > 1) {
             val extra = bodyCandidates.filter { it != bestBody && !bestBody.contains(it) && !it.contains(bestBody) }
                 .take(2)
