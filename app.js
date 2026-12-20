@@ -29,7 +29,7 @@ function normalizeFeeling(f) {
 const DUST_REASONS = ['实物不符', '闲置没用', '买贵了', '临时冲动'];
 
 const ALL_CATEGORIES = [
-  '餐饮美食', '咖啡茶饮', '超市便利', '汽车出行', '网购服饰',
+  '餐饮美食', '咖啡茶饮', '超市便利', '交通出行', '网购服饰',
   '休闲娱乐', '社交人情', '医疗健康', '居家通讯', '借贷分期', '其他'
 ];
 
@@ -37,7 +37,9 @@ const LEGACY_CATEGORY_MAP = {
   '餐饮': '餐饮美食',
   '咖啡': '咖啡茶饮',
   '超市': '超市便利',
-  '通勤': '汽车出行',
+  '通勤': '交通出行',
+  '交通通勤': '交通出行',
+  '汽车出行': '交通出行',
   '购物': '网购服饰',
   '娱乐': '休闲娱乐'
 };
@@ -1951,7 +1953,7 @@ function classifyMerchant(fullText, merchantName = '') {
   if (/咖啡|瑞幸|星巴克|库迪|Manner|喜茶|奈雪|霸王茶姬|蜜雪|茶百道|奶茶|茶饮|拿铁|美式/i.test(s)) return '咖啡茶饮';
   if (/美团|三快|汉海信息|大众点评|饿了么|食府|餐厅|餐饮|饭店|酒楼|火锅|烧烤|金拱门|麦当劳|肯德基|必胜客|小吃|面馆|烘焙|蛋糕|外卖|拉面|烤肉|料理|早餐|午餐|午饭|晚饭|晚餐|宵夜|吃面|吃饭|麻辣烫|沙拉/i.test(s)) return '餐饮美食';
   if (/超市|盒马|山姆|永辉|沃尔玛|大润发|华润万家|朴朴|叮咚|便利店|美宜佳|美加|全家|罗森|7-11|711|水果|生鲜|百货|买菜|买水/i.test(s)) return '超市便利';
-  if (/顺易通|捷停车|停车|汽车|小米汽车|小米景明|车险|财产保险|保险|加油|石化|石油|充电|ETC|高速|地铁|乘车码|公交|一卡通|滴滴|打车|高德|曹操|12306|铁路|航空|机票|携程|飞猪|去哪儿|通勤/i.test(s)) return '汽车出行';
+  if (/顺易通|捷停车|停车|汽车|小米汽车|小米景明|车险|财产保险|保险|加油|石化|石油|充电|ETC|高速|地铁|乘车码|公交|一卡通|滴滴|打车|高德|曹操|12306|铁路|航空|机票|携程|飞猪|去哪儿|通勤/i.test(s)) return '交通出行';
   if (/腾讯游戏|游戏|Steam|网易|影院|电影|猫眼|淘票票|大麦|演唱会|KTV|剧本杀|健身|台球|会员|视频|音乐|B站|爱奇艺|优酷/i.test(s)) return '休闲娱乐';
   if (/淘宝|天猫|京东|拼多多|唯品会|得物|时装|服饰|服装|卫衣|买衣|买鞋|衣服|鞋子|裤子|裙子|盲盒|手办|优衣库|ZARA|小米商城|Apple|苹果|数码|耳机|键盘|商贸|商城/i.test(s)) return '网购服饰';
   if (/医院|诊所|药房|药店|体检|口腔|牙科|医药|医疗|买药|挂号/i.test(s)) return '医疗健康';
@@ -3929,10 +3931,10 @@ function renderImportStaging() {
       );
       let actionRow;
       if (u.type === 'self_card') {
-        actionRow = el('div', { className: 'row-wrap' },
-          el('button', { type: 'button', className: 'btn-primary btn-tactile', style: 'padding:6px 12px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'self', false) }, '仅本次算内部转账'),
-          el('button', { type: 'button', className: 'btn-ghost', style: 'padding:6px 10px;', onClick: () => resolveUncertain(u.id, 'self', true) }, '是我的卡并记住'),
-          el('button', { type: 'button', className: 'btn-ghost', style: 'padding:6px 10px;', onClick: () => resolveUncertain(u.id, 'expense', false) }, '付给他人（算支出）')
+        actionRow = el('div', { className: 'row-wrap', style: 'gap:6px;' },
+          el('button', { type: 'button', className: 'btn-primary btn-tactile', style: 'padding:6px 11px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'self', false) }, '算自己互转'),
+          el('button', { type: 'button', className: 'btn-ghost', style: 'padding:6px 10px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'self', true) }, '是我的卡并记住'),
+          el('button', { type: 'button', className: 'btn-ghost', style: 'padding:6px 10px; font-size:12px;', onClick: () => resolveUncertain(u.id, 'expense', false) }, '付给他人')
         );
       } else if (u.type === 'essential_merchant') {
         actionRow = el('div', { className: 'row-wrap' },
@@ -4200,7 +4202,7 @@ function renderMemoryChips() {
     remove: () => commitMutation(s => { s.learnedRules.guardCategories = s.learnedRules.guardCategories.filter(x => normalizeCategory(x.category) !== normalizeCategory(g.category)); })
   }));
 
-  document.getElementById('memoryCountBadge').textContent = `${chips.length} 条记忆`;
+  document.getElementById('memoryCountBadge').textContent = `${chips.length} 条`;
   const box = document.getElementById('memoryChips');
   clearChildren(box);
   chips.forEach(c => {
@@ -4899,6 +4901,7 @@ function renderAll() {
   document.getElementById('themeIcon').textContent = state.theme === 'light' ? '☾' : '☀';
   const metaTheme = document.getElementById('metaThemeColor');
   if (metaTheme) metaTheme.setAttribute('content', bgColor);
+  try { window.GhostAndroid?.setStatusBarTheme?.(state.theme === 'dark'); } catch (e) {}
 
   const ob = document.getElementById('onboardingView');
   const shell = document.getElementById('mainShell');
@@ -5041,14 +5044,25 @@ function renderHome() {
     }
   }
 
-  const defAcc = state.accounts.find(a => a.id === state.defaultAccountId && !a.archived);
-  document.getElementById('quickInput').placeholder = `默认 ${getAccLabel(defAcc)}，可连记：地铁6 午饭28`;
+  document.getElementById('quickInput').placeholder = '记一笔，如 地铁6 午饭28';
 
-  // Module 1: Today's Spend
+  // Module 1: Today's Spend (don't scream red overspend when paying monthly rent/fixed bills!)
+  const todayISO = getTodayISO();
+  const todayFixedOutCents = state.transactions
+    .filter(t => t.kind === 'expense' && (t.date || '').startsWith(todayISO) && (/房租|房贷|物业|水电|燃气/.test(t.merchant || '') || txCents(t) >= 200000 && t.feeling === 'essential'))
+    .reduce((sum, t) => sum + txCents(t), 0);
+  const todayDailyCents = Math.max(0, m.todaySpentCents - todayFixedOutCents);
+
   document.getElementById('todaySafeLabel').textContent = `${m.todayCount} 笔`;
   document.getElementById('todaySpentVal').textContent = formatMoney(m.todaySpentCents);
   const bar = document.getElementById('todayPaceBar');
-  if (m.capCents > 0 && m.dailySafeCents > 0) {
+  if (todayFixedOutCents > 0) {
+    bar.style.width = m.capCents > 0 && m.dailySafeCents > 0 ? Math.max(12, Math.min(100, (todayDailyCents / m.dailySafeCents) * 100)) + '%' : '36%';
+    bar.style.backgroundColor = 'var(--accent-sage)';
+    document.getElementById('todayStatusHint').textContent = todayDailyCents > 0
+      ? `含大额固定支出 · 日常 ${formatMoney(todayDailyCents)}`
+      : '含大额固定刚需支出';
+  } else if (m.capCents > 0 && m.dailySafeCents > 0) {
     const pct = Math.min(100, (m.todaySpentCents / m.dailySafeCents) * 100);
     bar.style.width = Math.max(4, pct) + '%';
     bar.style.backgroundColor = m.todaySpentCents > m.dailySafeCents ? 'var(--accent-warm)' : 'var(--accent-sage)';
@@ -5134,31 +5148,34 @@ function renderHome() {
 // ==================== LEDGER, SEARCH, PAGINATION & UNDOABLE DELETE ====================
 function renderLedger() {
   const m = getMetrics();
-  document.getElementById('netAssetsVal').textContent = m.calibratedCount > 0 ? formatMoney(m.netAssetsCents) : '待核对设置';
-  document.getElementById('liquidTotalVal').textContent = m.calibratedCount > 0 ? formatMoney(m.liquidTotalCents) : '未设置余额';
-  document.getElementById('creditTotalVal').textContent = `待还 ${formatMoney(m.creditTotalCents)}`;
+  const totalAccCount = m.liquidAccounts.length + m.creditAccounts.length;
+  const netEl = document.getElementById('netAssetsVal');
+  const sumEl = document.getElementById('ledgerAccountsSummaryLine');
+  if (netEl) netEl.textContent = m.calibratedCount > 0 ? formatMoney(m.netAssetsCents) : `${totalAccCount} 个账户`;
+  if (sumEl) {
+    sumEl.textContent = m.calibratedCount > 0
+      ? `已核对 ${m.calibratedCount}/${totalAccCount} 个 · 点开更新余额或还款`
+      : '选填 · 不填余额也能正常记账，点开可核对或记还款';
+  }
+  const liqTotEl = document.getElementById('liquidTotalVal');
+  const credTotEl = document.getElementById('creditTotalVal');
+  if (liqTotEl) liqTotEl.textContent = m.calibratedCount > 0 ? formatMoney(m.liquidTotalCents) : '';
+  if (credTotEl) credTotEl.textContent = m.creditTotalCents > 0 ? `待还 ${formatMoney(m.creditTotalCents)}` : '';
 
   const liqGrid = document.getElementById('liquidAccountGrid');
   clearChildren(liqGrid);
   m.liquidAccounts.forEach(acc => {
-    const reconcileText = acc.isCalibrated
-      ? '核对最新余额 →'
-      : (acc.lastStatementBalance != null ? `核对（流水参考 ¥${Number(acc.lastStatementBalance).toFixed(2)}）→` : '设置真实余额 →');
     liqGrid.appendChild(
-      el('div', { className: 'card card-sm stack-sm', style: 'padding:15px;' },
-        el('div', { className: 'row-between text-xs' },
-          el('span', { className: 'text-sub truncate' }, getAccLabel(acc)),
-          el('span', { style: `color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'}; flex-shrink:0;` }, acc.verifiedAt || '待核对')
+      el('button', {
+        type: 'button',
+        className: 'account-mini-card',
+        onClick: () => openReconcileModal(acc.id)
+      },
+        el('div', { className: 'text-xs font-medium text-sub truncate' }, getAccLabel(acc)),
+        el('div', { className: 'text-sm font-semibold tabular-nums', style: `color:${acc.isCalibrated ? 'var(--text-main)' : 'var(--text-muted)'};` },
+          acc.isCalibrated ? formatMoney(acc.currentValueCents) : '未核对'
         ),
-        el('div', { className: 'num-md tabular-nums', style: `color:${acc.isCalibrated ? 'var(--text-main)' : 'var(--text-muted)'};` },
-          acc.isCalibrated ? formatMoney(acc.currentValueCents) : '待设置余额'
-        ),
-        el('button', {
-          type: 'button',
-          className: 'text-xs font-medium',
-          style: 'text-align:left; color:var(--accent-lavender); min-height:28px;',
-          onClick: () => openReconcileModal(acc.id)
-        }, reconcileText)
+        el('div', { className: 'text-2xs', style: 'color:var(--accent-lavender);' }, acc.isCalibrated ? '更新余额 ›' : '填入余额 ›')
       )
     );
   });
@@ -5168,34 +5185,46 @@ function renderLedger() {
   clearChildren(credGrid);
   m.creditAccounts.forEach(acc => {
     const valLabel = !acc.isCalibrated
-      ? '待核对账单'
-      : (acc.surplusCents > 0 ? `溢缴款 +${formatMoney(acc.surplusCents)}` : `待还 ${formatMoney(acc.currentValueCents)}`);
+      ? '未核对'
+      : (acc.surplusCents > 0 ? `多还 +${formatMoney(acc.surplusCents)}` : `待还 ${formatMoney(acc.currentValueCents)}`);
     credGrid.appendChild(
-      el('div', { className: 'card card-sm stack-sm', style: 'padding:15px;' },
-        el('div', { className: 'row-between text-xs' },
-          el('span', { className: 'text-sub truncate' }, `${getAccLabel(acc)}${acc.bindNote ? ` · ${acc.bindNote}` : ''}`),
-          el('button', {
-            type: 'button',
-            style: 'color:var(--accent-amber); text-decoration:underline dotted; flex-shrink:0; min-height:28px;',
-            onClick: () => openEditAccountModal(acc.id)
-          }, `每月${acc.dueDay || 22}号还 ✎`)
+      el('div', { className: 'account-mini-card', style: 'min-width:164px; max-width:200px;' },
+        el('div', { className: 'row-between text-xs', style: 'gap:6px;' },
+          el('span', { className: 'font-medium text-sub truncate' }, getAccLabel(acc)),
+          el('span', { className: 'text-2xs text-muted', style: 'flex-shrink:0;' }, `${acc.dueDay || 22}号还`)
         ),
-        el('div', { className: 'row-between', style: 'align-items:baseline;' },
-          el('div', { className: 'num-md tabular-nums', style: `color:${acc.isCalibrated ? (acc.surplusCents > 0 ? 'var(--accent-sage)' : 'var(--accent-warm)') : 'var(--text-muted)'};` }, valLabel),
-          el('span', { className: 'text-2xs', style: `color:${acc.verifiedAt ? 'var(--accent-sage)' : 'var(--text-muted)'};` }, acc.verifiedAt || '待核对')
-        ),
-        el('div', { className: 'row-between text-xs', style: 'padding-top:8px; border-top:1px solid var(--border-hairline);' },
-          el('button', { type: 'button', className: 'text-sub', style: 'min-height:32px;', onClick: () => openReconcileModal(acc.id) }, '核对账单'),
+        el('div', { className: 'text-sm font-semibold tabular-nums', style: `color:${acc.isCalibrated ? (acc.surplusCents > 0 ? 'var(--accent-sage)' : 'var(--accent-warm)') : 'var(--text-muted)'};` }, valLabel),
+        el('div', { className: 'row-between text-2xs', style: 'padding-top:4px; margin-top:2px; border-top:1px solid var(--border-hairline);' },
+          el('button', { type: 'button', style: 'color:var(--text-sub); padding:2px 0;', onClick: () => openReconcileModal(acc.id) }, '核对'),
           el('button', {
             type: 'button',
             className: 'font-medium',
-            style: 'color:var(--accent-sage); min-height:32px;',
+            style: 'color:var(--accent-sage); padding:2px 0;',
             onClick: () => openTransferModal(acc.id, centsToYuan(acc.currentValueCents).toFixed(2))
           }, '去还款 →')
         )
       )
     );
   });
+
+  // Populate clean month selector dynamically from transactions
+  const monthSel = document.getElementById('ledgerMonthInput');
+  if (monthSel && monthSel.tagName === 'SELECT') {
+    const monthsSet = new Set();
+    state.transactions.forEach(t => {
+      const ym = (t.date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+    });
+    const months = Array.from(monthsSet).sort((a, b) => b.localeCompare(a));
+    clearChildren(monthSel);
+    monthSel.appendChild(el('option', { value: '' }, '全部月份'));
+    months.forEach(ym => {
+      const [y, mo] = ym.split('-');
+      monthSel.appendChild(el('option', { value: ym }, `${y}年${Number(mo)}月`));
+    });
+    monthSel.value = months.includes(ledgerMonthFilter) ? ledgerMonthFilter : '';
+    if (!months.includes(ledgerMonthFilter)) ledgerMonthFilter = '';
+  }
 
   const filters = [
     { id: 'all', label: '全部' },
@@ -5212,8 +5241,7 @@ function renderLedger() {
         type: 'button',
         className: 'pill-btn',
         style: {
-          padding: '4px 10px',
-          whiteSpace: 'nowrap',
+          padding: '5px 12px',
           backgroundColor: on ? 'var(--accent-lavender-soft)' : 'transparent',
           borderColor: on ? 'var(--accent-lavender)' : 'var(--border-hairline)',
           color: on ? 'var(--accent-lavender)' : 'var(--text-sub)'
@@ -5235,7 +5263,7 @@ function renderLedger() {
     if (ledgerMonthFilter && !(t.date || '').startsWith(ledgerMonthFilter)) return false;
     if (q) {
       const amtStr = centsToYuan(txCents(t)).toFixed(2);
-      const hay = `${t.merchant || ''} ${t.category || ''} ${t.date || ''} ${amtStr}`.toLowerCase();
+      const hay = `${t.merchant || ''} ${normalizeCategory(t.category)} ${t.date || ''} ${amtStr}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -5244,6 +5272,7 @@ function renderLedger() {
   document.getElementById('ledgerCountBadge').textContent = `(${list.length})`;
   document.getElementById('ledgerChevron').style.transform = ledgerCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
   document.getElementById('ledgerSearchRow')?.classList.toggle('hidden', ledgerCollapsed);
+  document.getElementById('ledgerFilterRow')?.classList.toggle('hidden', ledgerCollapsed);
 
   const wrap = document.getElementById('ledgerListWrap');
   wrap.classList.toggle('hidden', ledgerCollapsed);
@@ -5251,23 +5280,23 @@ function renderLedger() {
 
   const shown = list.slice(0, ledgerPageLimit);
   if (shown.length === 0) {
-    wrap.appendChild(el('div', { className: 'text-xs text-muted', style: 'text-align:center; padding:28px 0;' }, q || ledgerMonthFilter ? '没有匹配的记录' : '暂无记录'));
+    wrap.appendChild(el('div', { className: 'text-xs text-muted', style: 'text-align:center; padding:28px 0;' }, q || ledgerMonthFilter ? '没有匹配的记录' : '还没有记账记录'));
   } else {
     shown.forEach(t => {
       const cents = txCents(t);
       if (t.kind === 'transfer') {
         const fr = state.accounts.find(a => a.id === t.fromAccountId);
         const to = state.accounts.find(a => a.id === t.toAccountId);
+        const shortRoute = `${fr ? fr.name : '转出'} → ${to ? to.name : '转入'}`;
         wrap.appendChild(
-          el('div', { className: 'ledger-row' },
-            el('div', { style: 'min-width:0;' },
-              el('div', { className: 'text-sm font-medium truncate' }, `⇄ ${t.merchant}`),
-              el('div', { className: 'text-2xs text-muted' }, `${(t.date || '').slice(5)} · ${getAccLabel(fr)} → ${getAccLabel(to)}`)
+          el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
+            el('div', { style: 'min-width:0; flex:1;' },
+              el('div', { className: 'text-sm font-medium truncate' }, `⇄ ${shortRoute}`),
+              el('div', { className: 'text-2xs text-muted', style: 'margin-top:2px;' }, `${(t.date || '').slice(5)} · 本人互转，不计消费`)
             ),
-            el('div', { className: 'row-center', style: 'flex-shrink:0;' },
-              el('span', { className: 'text-2xs text-muted', style: 'padding:2px 8px; border-radius:999px; background-color:var(--bg-subtle);' }, '不计消费'),
-              el('span', { className: 'text-sm font-semibold tabular-nums' }, formatMoney(cents)),
-              el('button', { type: 'button', className: 'tx-edit-btn', onClick: () => openEditTxModal(t.id) }, '编辑')
+            el('div', { className: 'row-center', style: 'flex-shrink:0; gap:6px;' },
+              el('span', { className: 'text-sm font-semibold tabular-nums text-sub' }, formatMoney(cents)),
+              el('span', { className: 'text-xs text-muted' }, '›')
             )
           )
         );
@@ -5275,19 +5304,22 @@ function renderLedger() {
         const acc = state.accounts.find(a => a.id === t.accountId);
         const f = FEELINGS.find(x => x.id === t.feeling) || FEELINGS[0];
         const refundTag = t.refundedCents ? `（已退 ${formatMoney(t.refundedCents)}）` : '';
+        const metaRow = [
+          el('span', null, `${(t.date || '').slice(5)} · ${acc ? acc.name : '默认'}`),
+          el('span', { style: 'padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);' }, normalizeCategory(t.category))
+        ];
+        if (f.id !== 'neutral') {
+          metaRow.push(el('span', { style: `padding:1px 7px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;` }, f.label));
+        }
         wrap.appendChild(
-          el('div', { className: 'ledger-row' },
-            el('div', { style: 'min-width:0; cursor:pointer;', onClick: () => openEditTxModal(t.id) },
-              el('div', { className: 'text-sm font-medium truncate' }, `${t.merchant}${refundTag}`),
-              el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:2px; flex-wrap:wrap;' },
-                el('span', null, `${(t.date || '').slice(5)} · ${getAccLabel(acc)}`),
-                el('span', { style: 'padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);' }, normalizeCategory(t.category)),
-                el('span', { style: `padding:1px 7px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;` }, f.label)
-              )
+          el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
+            el('div', { style: 'min-width:0; flex:1;' },
+              el('div', { className: 'text-sm font-medium truncate' }, `${t.source === 'auto' ? '⚡ ' : ''}${t.merchant}${refundTag}`),
+              el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:3px; flex-wrap:wrap;' }, ...metaRow)
             ),
-            el('div', { className: 'row-center', style: 'flex-shrink:0;' },
-              el('span', { className: 'text-sm font-semibold tabular-nums', style: 'min-width:64px; text-align:right;' }, `-${formatMoney(cents)}`),
-              el('button', { type: 'button', className: 'tx-edit-btn', onClick: () => openEditTxModal(t.id) }, '编辑')
+            el('div', { className: 'row-center', style: 'flex-shrink:0; gap:6px;' },
+              el('span', { className: 'text-sm font-semibold tabular-nums', style: 'text-align:right;' }, `-${formatMoney(cents)}`),
+              el('span', { className: 'text-xs text-muted' }, '›')
             )
           )
         );
@@ -5301,7 +5333,7 @@ function renderLedger() {
     const remaining = list.length - shown.length;
     if (!ledgerCollapsed && remaining > 0) {
       moreWrap.classList.remove('hidden');
-      moreBtn.textContent = `加载更多（还有 ${remaining} 笔，共 ${list.length} 笔）`;
+      moreBtn.textContent = `加载更多（还有 ${remaining} 笔）`;
     } else {
       moreWrap.classList.add('hidden');
     }
@@ -5765,7 +5797,9 @@ function renderReports() {
   clearChildren(mGhost);
   mGhost.appendChild(createGhostSVGElement(skin, 64));
 
-  document.getElementById('monthVerdict').textContent = `${m.cycle.title} ${formatMoney(m.heroSpentCents)}（本月变动共 ${formatMoney(m.spentTotalCents)}）。`;
+  document.getElementById('monthVerdict').textContent = m.heroSpentCents === m.spentTotalCents
+    ? `${m.cycle.title} ${formatMoney(m.heroSpentCents)}，共 ${m.cycleCount} 笔。`
+    : `${m.cycle.title} ${formatMoney(m.heroSpentCents)}（本月日常消费 ${formatMoney(m.spentTotalCents)}）。`;
   document.getElementById('monthFixedRatio').textContent = m.fixedTotalCents > 0
     ? `固定刚需计划 ${formatMoney(m.fixedTotalCents)}/月` + (m.capCents > 0 ? ` · 花销上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '')
     : (m.capCents > 0 ? `本期花销上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '无固定刚需与上限压力，轻松记账');
@@ -6359,13 +6393,18 @@ function ingestCapturedPaymentEvents(events, silent = false) {
           matchOut.fromAccountId = matchOut.accountId;
           matchOut.toAccountId = acc.id;
           delete matchOut.accountId;
-          matchOut.merchant = `${getAccLabel(fromAcc)} → ${getAccLabel(acc)}`;
+          matchOut.merchant = `${fromAcc ? fromAcc.name : '转出'} → ${acc.name}`;
           matchOut.capturePairedKey = capKey;
           transfers++;
-          s.recentAutoCaptures.unshift({
+          // Replace the intermediate outgoing log entry so user never thinks it was counted twice!
+          const prevIdx = s.recentAutoCaptures.findIndex(x => x.txId === matchOut.id);
+          const entry = {
+            txId: matchOut.id,
             time: dateStr,
-            summary: `自动识别本人互转：${matchOut.merchant} ${formatMoney(amountCents)}（不计消费）`
-          });
+            summary: `本人互转：${matchOut.merchant} ${formatMoney(amountCents)}（不计消费）`
+          };
+          if (prevIdx >= 0) s.recentAutoCaptures[prevIdx] = entry;
+          else s.recentAutoCaptures.unshift(entry);
           continue;
         }
         // Pure income (salary/refund) without outgoing own-bank pair: skip auto-adding as expense
@@ -6402,10 +6441,15 @@ function ingestCapturedPaymentEvents(events, silent = false) {
           dupNear.accountId = acc.id;
         }
         merged++;
-        s.recentAutoCaptures.unshift({
+        const mergedAcc = s.accounts.find(a => a.id === dupNear.accountId);
+        const prevIdx = s.recentAutoCaptures.findIndex(x => x.txId === dupNear.id);
+        const entry = {
+          txId: dupNear.id,
           time: dateStr,
-          summary: `合并同笔重复提醒：${dupNear.merchant} ${formatMoney(amountCents)}`
-        });
+          summary: `${dupNear.merchant} ${formatMoney(amountCents)}（${mergedAcc ? mergedAcc.name : '已合并去重'}）`
+        };
+        if (prevIdx >= 0) s.recentAutoCaptures[prevIdx] = entry;
+        else s.recentAutoCaptures.unshift(entry);
         continue;
       }
 
@@ -6423,7 +6467,7 @@ function ingestCapturedPaymentEvents(events, silent = false) {
             captureTsMs: tsMs,
             date: dateStr,
             createdAtAfterReconcile: getNowLocalISO(),
-            merchant: `还${getAccLabel(creditAcc)}`,
+            merchant: `还${creditAcc.name}`,
             amount: centsToYuan(amountCents),
             amountCents,
             fromAccountId: acc.id,
@@ -6432,8 +6476,9 @@ function ingestCapturedPaymentEvents(events, silent = false) {
           createdIds.push(trId);
           transfers++;
           s.recentAutoCaptures.unshift({
+            txId: trId,
             time: dateStr,
-            summary: `自动识别信用卡还款：${formatMoney(amountCents)}（不计消费）`
+            summary: `信用卡还款 ${formatMoney(amountCents)}（不计消费）`
           });
           continue;
         }
@@ -6465,8 +6510,9 @@ function ingestCapturedPaymentEvents(events, silent = false) {
       createdIds.push(txId);
       added++;
       s.recentAutoCaptures.unshift({
+        txId,
         time: dateStr,
-        summary: `自动入账：${cleanedMerchant} ${formatMoney(amountCents)}（${getAccLabel(acc)} · ${category}）`
+        summary: `${cleanedMerchant} ${formatMoney(amountCents)}（${acc ? acc.name : '默认'}）`
       });
     }
 
@@ -6480,12 +6526,11 @@ function ingestCapturedPaymentEvents(events, silent = false) {
     renderAll();
     if (!silent) {
       const parts = [];
-      if (added > 0) parts.push(`新增 ${added} 笔消费`);
-      if (transfers > 0) parts.push(`识别 ${transfers} 笔本人互转`);
-      if (merged > 0) parts.push(`合并 ${merged} 笔重复提醒`);
-      showGhostBubble(`⚡ 刚帮你悄悄处理好了：${parts.join('、')}`);
+      if (added > 0) parts.push(`已记下 ${added} 笔`);
+      if (transfers > 0) parts.push(`${transfers} 笔互转`);
+      if (merged > 0 && added === 0) parts.push(`已合并 ${merged} 笔重复提醒`);
       showToast(
-        `⚡ 自动抓账：${parts.join(' · ')}`,
+        `⚡ ${parts.join(' · ')}`,
         createdIds.length > 0 ? '撤销' : null,
         createdIds.length > 0 ? () => undoTransactionsByIds(createdIds) : null
       );
@@ -6494,21 +6539,95 @@ function ingestCapturedPaymentEvents(events, silent = false) {
   return { added, merged, transfers };
 }
 
-function syncAndroidCaptureQueue(silent = false) {
+function syncAndroidCaptureQueue(silentWhenEmpty = true) {
   if (!isAndroidBridgeAvailable()) return { added: 0, merged: 0, transfers: 0 };
   try {
     const raw = window.GhostAndroid.drainCapturedEvents();
     const list = raw ? JSON.parse(raw) : [];
-    const res = ingestCapturedPaymentEvents(list, silent);
+    const res = ingestCapturedPaymentEvents(list, false);
     renderAndroidCaptureUI();
-    if (!silent && res.added === 0 && res.merged === 0 && res.transfers === 0) {
-      showToast('队列已同步，当前暂无新的支付通知 ✓');
+    if (!silentWhenEmpty && res.added === 0 && res.merged === 0 && res.transfers === 0) {
+      showToast('当前没有待处理的支付通知');
     }
     return res;
   } catch (err) {
-    if (!silent) showToast('拉取本机通知队列失败');
+    if (!silentWhenEmpty) showToast('读取本机通知记录失败');
     return { added: 0, merged: 0, transfers: 0 };
   }
+}
+
+function friendlyPkgName(pkg) {
+  const p = String(pkg || '').toLowerCase();
+  if (p === 'com.tencent.mm') return '微信';
+  if (p === 'com.eg.android.alipaygphone') return '支付宝';
+  if (p === 'cmb.pb') return '招商银行';
+  if (p.includes('cmbchina.ccd')) return '掌上生活';
+  if (p.startsWith('com.icbc')) return '工商银行';
+  if (p.includes('mms') || p.includes('sms') || p.includes('messaging')) return '系统短信';
+  if (p.includes('unionpay')) return '云闪付';
+  return pkg || '未知应用';
+}
+
+function renderAndroidDiagnostics() {
+  const panel = document.getElementById('androidDiagPanel');
+  const statusEl = document.getElementById('androidDiagStatus');
+  const listEl = document.getElementById('androidDiagList');
+  if (!panel || !statusEl || !listEl || !isAndroidBridgeAvailable()) return;
+
+  let enabled = false;
+  let connected = false;
+  let diag = { connected: false, totalSeen: 0, entries: [] };
+  try { enabled = Boolean(window.GhostAndroid.isNotificationListenerEnabled()); } catch (e) {}
+  try {
+    if (typeof window.GhostAndroid.getCaptureDiagnosticsJson === 'function') {
+      const raw = window.GhostAndroid.getCaptureDiagnosticsJson();
+      if (raw) diag = JSON.parse(raw);
+    }
+    connected = typeof window.GhostAndroid.isListenerConnected === 'function'
+      ? Boolean(window.GhostAndroid.isListenerConnected())
+      : Boolean(diag.connected);
+  } catch (e) {}
+
+  const lines = [
+    `1. 系统通知权限：${enabled ? '已开启 ✓' : '未开启（请先开启，若开关置灰请先点「打开应用详情」允许受限设置）'}`,
+    `2. 后台监听服务：${connected ? '已连上 ✓' : (enabled ? '暂未连上（点「重新连接服务」或重启一次 App）' : '未启动')}`,
+    `3. 已收到支付/银行类通知：${diag.totalSeen || 0} 条`
+  ];
+  clearChildren(statusEl);
+  lines.forEach(l => statusEl.appendChild(el('div', null, l)));
+
+  clearChildren(listEl);
+  const entries = Array.isArray(diag.entries) ? diag.entries : [];
+  if (entries.length === 0) {
+    listEl.appendChild(
+      el('div', { className: 'text-2xs text-muted', style: 'padding:6px 2px;' },
+        enabled
+          ? '暂时还没收到任何支付/银行通知。请确认微信已开「通知显示消息详情」，招行/工行/支付宝系统通知已打开，再试着付一笔 1 元测试看看。'
+          : '开启通知权限后，这里会实时显示手机收到了哪些通知、以及为什么记下或被过滤。'
+      )
+    );
+    return;
+  }
+
+  entries.slice(0, 10).forEach(item => {
+    const d = item.ts ? new Date(item.ts) : null;
+    const pad = n => String(n).padStart(2, '0');
+    const timeStr = d ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+    const badgeCls = item.status === 'captured' ? 'ok' : (item.status === 'duplicate' ? 'muted' : 'warn');
+    const badgeTxt = item.status === 'captured' ? '已记下' : (item.status === 'duplicate' ? '已去重' : '未入账');
+    const preview = [item.title, item.text].filter(Boolean).join(' · ').slice(0, 80);
+
+    listEl.appendChild(
+      el('div', { className: 'diag-item' },
+        el('div', { className: 'row-between', style: 'gap:6px;' },
+          el('span', { className: 'text-2xs font-semibold text-sub' }, `${friendlyPkgName(item.pkg)} ${timeStr}`),
+          el('span', { className: `diag-badge ${badgeCls}` }, badgeTxt)
+        ),
+        preview ? el('div', { className: 'text-2xs text-muted', style: 'word-break:break-all;' }, preview) : null,
+        el('div', { className: 'text-2xs', style: `color:${item.status === 'captured' ? 'var(--accent-sage)' : 'var(--accent-amber)'};` }, item.reason || '')
+      )
+    );
+  });
 }
 
 function renderAndroidCaptureUI() {
@@ -6525,40 +6644,82 @@ function renderAndroidCaptureUI() {
   }
 
   let enabled = false;
+  let connected = true;
   try { enabled = Boolean(window.GhostAndroid.isNotificationListenerEnabled()); } catch (e) {}
+  try {
+    if (typeof window.GhostAndroid.isListenerConnected === 'function') {
+      connected = Boolean(window.GhostAndroid.isListenerConnected());
+    }
+  } catch (e) {}
 
   if (homePill) {
     homePill.classList.remove('hidden');
-    homePill.classList.toggle('warn', !enabled);
+    homePill.classList.toggle('warn', !enabled || !connected);
     const pillTxt = document.getElementById('androidCapturePillText');
     if (pillTxt) {
       const todayISO = getTodayISO();
       const todayAuto = state.transactions.filter(t => t.source === 'auto' && (t.date || '').startsWith(todayISO)).length;
-      pillTxt.textContent = enabled
-        ? (todayAuto > 0 ? `⚡ 自动抓账中 · 今日 ${todayAuto} 笔` : '⚡ 自动抓账监听中')
-        : '⚡ 开启无感自动抓账';
+      if (!enabled) {
+        pillTxt.textContent = '⚡ 开启自动记账';
+      } else if (!connected) {
+        pillTxt.textContent = '⚡ 自动记账待连接';
+      } else {
+        pillTxt.textContent = todayAuto > 0 ? `⚡ 自动记账 · 今日 ${todayAuto} 笔` : '⚡ 自动记账已就绪';
+      }
     }
   }
 
   if (billsCard) {
     billsCard.classList.remove('hidden');
     const badge = document.getElementById('androidPermBadge');
+    const permBtn = document.getElementById('openAndroidPermBtn');
+    const rebindBtn = document.getElementById('rebindAndroidBtn');
+
     if (badge) {
-      badge.textContent = enabled ? '监听运行中 ✓' : '待开启通知权限';
-      badge.style.backgroundColor = enabled ? 'var(--accent-sage-soft)' : 'var(--accent-amber-soft)';
-      badge.style.color = enabled ? 'var(--accent-sage)' : 'var(--accent-amber)';
+      if (!enabled) {
+        badge.textContent = '未开启';
+        badge.style.backgroundColor = 'var(--accent-amber-soft)';
+        badge.style.color = 'var(--accent-amber)';
+      } else if (!connected) {
+        badge.textContent = '待连接';
+        badge.style.backgroundColor = 'var(--accent-amber-soft)';
+        badge.style.color = 'var(--accent-amber)';
+      } else {
+        badge.textContent = '已连接 ✓';
+        badge.style.backgroundColor = 'var(--accent-sage-soft)';
+        badge.style.color = 'var(--accent-sage)';
+      }
     }
+
+    if (permBtn) {
+      if (!enabled) {
+        permBtn.textContent = '去开启通知权限';
+        permBtn.className = 'btn-sage btn-tactile';
+        permBtn.style.cssText = 'padding:8px 14px; font-size:12px;';
+      } else {
+        permBtn.textContent = '通知权限设置';
+        permBtn.className = 'pill-btn btn-tactile';
+        permBtn.style.cssText = 'background-color:var(--bg-subtle); color:var(--text-main);';
+      }
+    }
+
+    if (rebindBtn) {
+      rebindBtn.classList.toggle('hidden', !(enabled && !connected));
+    }
+
     const logWrap = document.getElementById('androidRecentLogWrap');
+    const logSummary = document.getElementById('androidRecentLogSummary');
     const logList = document.getElementById('androidRecentLogList');
     if (logWrap && logList) {
       clearChildren(logList);
       const logs = state.recentAutoCaptures || [];
       if (logs.length > 0) {
         logWrap.classList.remove('hidden');
+        if (logSummary) logSummary.textContent = `最近自动记下 ${logs.length} 笔`;
         logs.slice(0, 6).forEach(lg => {
           logList.appendChild(
-            el('div', { className: 'subtle-row text-2xs row-between', style: 'padding:7px 10px;' },
-              el('span', { className: 'truncate' }, lg.summary),
+            el('div', { className: 'row-between text-2xs', style: 'padding:5px 2px; border-bottom:1px solid var(--border-hairline); gap:8px;' },
+              el('span', { style: 'min-width:0; word-break:break-word;' }, lg.summary),
               el('span', { className: 'text-muted tabular-nums', style: 'flex-shrink:0;' }, (lg.time || '').slice(5))
             )
           );
@@ -6567,36 +6728,40 @@ function renderAndroidCaptureUI() {
         logWrap.classList.add('hidden');
       }
     }
+
+    const diagPanel = document.getElementById('androidDiagPanel');
+    if (diagPanel && !diagPanel.classList.contains('hidden')) {
+      renderAndroidDiagnostics();
+    }
   }
 
   if (settingsCard) {
     settingsCard.classList.remove('hidden');
     const st = document.getElementById('settingsAndroidStatus');
     if (st) {
-      st.textContent = enabled ? '监听运行中 ✓' : '未开启通知使用权';
-      st.style.color = enabled ? 'var(--accent-sage)' : 'var(--accent-amber)';
+      st.textContent = !enabled ? '未开启通知权限' : (connected ? '已连接运行中 ✓' : '权限已开，待连接');
+      st.style.color = enabled && connected ? 'var(--accent-sage)' : 'var(--accent-amber)';
     }
   }
 }
 
-function runSimulatedAndroidCaptureTest() {
-  const nowMs = Date.now();
-  const sampleEvents = [
-    // 1. WeChat Pay + Credit card dual notification -> merges into 1 single expense!
-    { captureKey: `sim_wx_${nowMs}`, channel: 'wechat', direction: 'out', amountCents: 3900, merchant: '微信支付', timestampMs: nowMs - 4000, rawTitle: '微信支付', rawText: '已支付39.00元' },
-    { captureKey: `sim_cc_${nowMs}`, channel: 'bank_credit', bankBrand: '招行', cardLast4: '8821', isCredit: true, direction: 'out', amountCents: 3900, merchant: '财付通-瑞幸咖啡', timestampMs: nowMs - 2000, rawTitle: '招商银行', rawText: '尾号8821信用卡消费39.00元 财付通-瑞幸咖啡' },
-    // 2. Alipay auto-pay parking fee -> auto categorized as 汽车出行 + 刚需
-    { captureKey: `sim_ali_${nowMs}`, channel: 'alipay', direction: 'out', amountCents: 1500, merchant: '万象城地下停车场自动扣款', timestampMs: nowMs - 1000, rawTitle: '支付宝', rawText: '免密支付15.00元 万象城地下停车场' },
-    // 3. CMB -> ICBC rent internal transfer pair -> auto recognized as internal transfer (NOT spending!)
-    { captureKey: `sim_cmb_out_${nowMs}`, channel: 'bank', bankBrand: '招行', cardLast4: '6618', isCredit: false, direction: 'out', amountCents: 420000, merchant: '招行转出', timestampMs: nowMs - 500, rawTitle: '招商银行', rawText: '尾号6618储蓄卡转出4200.00元' },
-    { captureKey: `sim_icbc_in_${nowMs}`, channel: 'bank', bankBrand: '工行', cardLast4: '3321', isCredit: false, direction: 'in', amountCents: 420000, merchant: '工行收到转入', timestampMs: nowMs, rawTitle: '中国工商银行', rawText: '尾号3321储蓄卡收到招行转入4200.00元' }
-  ];
-  ingestCapturedPaymentEvents(sampleEvents, false);
-}
+// Exposed hook called by Android MainActivity when new payment notification arrives or app resumes
+window.__ghostOnAndroidCaptured = function (silentWhenEmpty = true) {
+  syncAndroidCaptureQueue(Boolean(silentWhenEmpty));
+};
 
-// Exposed hook called by Android MainActivity when new payment notification arrives while app is foregrounded
-window.__ghostOnAndroidCaptured = function () {
-  syncAndroidCaptureQueue(false);
+// Exposed hook called by Android system Back gesture: close modal first, else return to Home tab
+window.__ghostHandleBack = function () {
+  const modal = document.getElementById('modalOverlay');
+  if (modal && !modal.classList.contains('hidden')) {
+    closeModal();
+    return true;
+  }
+  if (currentTab && currentTab !== 'home') {
+    switchTab('home');
+    return true;
+  }
+  return false;
 };
 
 // ==================== STATIC EVENT BINDINGS (CSP-CLEAN, ZERO INLINE HANDLERS) ====================
@@ -6680,9 +6845,31 @@ function bindStaticDOMEvents() {
 
   // Bills Workbench & Android Auto-Capture Buttons
   on('openAndroidPermBtn', 'click', () => { try { window.GhostAndroid?.openNotificationListenerSettings(); } catch (e) {} });
+  on('openAndroidAppDetailsBtn', 'click', () => { try { window.GhostAndroid?.openAppDetailsSettings?.(); } catch (e) {} });
   on('openAndroidBatteryBtn', 'click', () => { try { window.GhostAndroid?.openBatteryOptimizationSettings(); } catch (e) {} });
-  on('syncAndroidNowBtn', 'click', () => syncAndroidCaptureQueue(false));
-  on('testAndroidCaptureBtn', 'click', runSimulatedAndroidCaptureTest);
+  on('rebindAndroidBtn', 'click', () => {
+    try {
+      window.GhostAndroid?.requestListenerRebind?.();
+      showToast('已向系统发起重连，请稍候 2 秒再刷新自检');
+      setTimeout(() => { renderAndroidCaptureUI(); renderAndroidDiagnostics(); }, 1500);
+    } catch (e) {}
+  });
+  on('openAndroidDiagBtn', 'click', () => {
+    const p = document.getElementById('androidDiagPanel');
+    if (!p) return;
+    const willShow = p.classList.contains('hidden');
+    p.classList.toggle('hidden', !willShow);
+    if (willShow) renderAndroidDiagnostics();
+  });
+  on('refreshAndroidDiagBtn', 'click', () => {
+    syncAndroidCaptureQueue(true);
+    renderAndroidDiagnostics();
+    showToast('已刷新自检状态');
+  });
+  on('clearAndroidDiagBtn', 'click', () => {
+    try { window.GhostAndroid?.clearCaptureDiagnostics?.(); } catch (e) {}
+    renderAndroidDiagnostics();
+  });
   on('settingsAndroidPermBtn', 'click', () => { try { window.GhostAndroid?.openNotificationListenerSettings(); } catch (e) {} });
   on('settingsAndroidBatteryBtn', 'click', () => { try { window.GhostAndroid?.openBatteryOptimizationSettings(); } catch (e) {} });
 

@@ -297,6 +297,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   align-items: center;
   justify-content: center;
   gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .btn-primary {
   padding: 11px 18px;
@@ -480,9 +482,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 }
 .toast {
   position: fixed;
-  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   left: 50%;
-  transform: translate(-50%, -8px);
+  transform: translate(-50%, 10px);
   z-index: 60;
   padding: 9px 16px;
   border-radius: 999px;
@@ -490,10 +492,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   font-weight: 500;
   background-color: var(--text-main);
   color: var(--bg-card);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 200ms ease, transform 200ms ease;
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   max-width: 92vw;
   display: inline-flex;
   align-items: center;
@@ -517,6 +519,54 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   color: var(--text-main);
   flex-shrink: 0;
 }
+
+/* Compact Horizontal Account Strip & Capture Diagnostics */
+.account-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 1px 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.account-mini-card {
+  min-width: 142px;
+  max-width: 170px;
+  flex-shrink: 0;
+  padding: 11px 13px;
+  border-radius: 16px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 110ms ease;
+}
+.account-mini-card:hover { border-color: var(--border-strong); }
+.account-mini-card:active { transform: scale(0.98); }
+
+.diag-item {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.diag-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.diag-badge.ok { background-color: var(--accent-sage-soft); color: var(--accent-sage); }
+.diag-badge.warn { background-color: var(--accent-amber-soft); color: var(--accent-amber); }
+.diag-badge.muted { background-color: var(--bg-subtle); color: var(--text-muted); }
 
 /* Ghost Bubble */
 .ghost-bubble {

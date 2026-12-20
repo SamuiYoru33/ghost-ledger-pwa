@@ -119,4 +119,64 @@ class PaymentParserTest {
         )
         assertNull(promo)
     }
+
+    @Test
+    fun handlesRealWorldChinaNotificationsWithCouponsAndMemos() {
+        // 1. WeChat payment mentioning 立减金 (must NOT be rejected by promo filter, must extract 28.00 not 2.00!)
+        val wxWithCoupon = PaymentParser.parse(
+            pkg = "com.tencent.mm",
+            title = "微信支付",
+            text = "已支付¥28.00，已使用立减金2.00元，收款方：霸王茶姬",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNotNull(wxWithCoupon)
+        assertEquals(2800L, wxWithCoupon!!.amountCents)
+        assertEquals("霸王茶姬", wxWithCoupon.merchant)
+
+        // 2. CMB credit notification using 网上支付 + 人民币39.00 (no trailing 元)
+        val cmbOnline = PaymentParser.parse(
+            pkg = "cmb.pb",
+            title = "招商银行",
+            text = "您尾号8821信用卡12月20日14:22网上支付人民币39.00，商户：财付通-瑞幸咖啡",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNotNull(cmbOnline)
+        assertEquals(3900L, cmbOnline!!.amountCents)
+        assertEquals("招行", cmbOnline.bankBrand)
+        assertEquals("8821", cmbOnline.cardLast4)
+        assertTrue(cmbOnline.isCredit)
+
+        // 3. ICBC notification with parenthesized memo between verb and amount
+        val icbcMemo = PaymentParser.parse(
+            pkg = "com.oplus.messaging",
+            title = "95588",
+            text = "【工商银行】您尾号3321卡12月20日18:10手机银行支出(跨行汇款)4,200.00元，余额12,345.67元",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNotNull(icbcMemo)
+        assertEquals(420000L, icbcMemo!!.amountCents)
+        assertEquals("工行", icbcMemo.bankBrand)
+        assertEquals("3321", icbcMemo.cardLast4)
+
+        // 4. WeChat hidden notification detail produces helpful plain-Chinese diagnosis
+        val hiddenDiag = PaymentParser.parseWithDiagnosis(
+            pkg = "com.tencent.mm",
+            title = "微信",
+            text = "微信支付: 你收到了一条消息",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNull(hiddenDiag.event)
+        assertTrue(hiddenDiag.reason.contains("通知显示消息详情"))
+
+        // 5. WeChat receipt-only card without amount produces helpful diagnosis
+        val voucherDiag = PaymentParser.parseWithDiagnosis(
+            pkg = "com.tencent.mm",
+            title = "微信支付",
+            text = "微信支付凭证",
+            timestampMs = 1_766_100_000_000L
+        )
+        assertNull(voucherDiag.event)
+        assertTrue(voucherDiag.reason.contains("不含金额"))
+    }
 }
+

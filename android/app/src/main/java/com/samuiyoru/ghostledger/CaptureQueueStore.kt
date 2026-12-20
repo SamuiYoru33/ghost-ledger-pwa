@@ -8,8 +8,13 @@ object CaptureQueueStore {
     private const val PREF_NAME = "ghost_ledger_capture_queue_v1"
     private const val KEY_EVENTS = "pending_events_json"
     private const val KEY_RECENT_KEYS = "recent_dedup_keys_json"
+    private const val KEY_DIAG_ENTRIES = "capture_diag_entries_json"
+    private const val KEY_LISTENER_CONNECTED = "listener_connected"
+    private const val KEY_LAST_CONNECTED_AT = "listener_last_connected_at"
+    private const val KEY_TOTAL_SEEN = "listener_total_seen"
     private const val MAX_QUEUE_SIZE = 200
     private const val MAX_RECENT_KEYS = 300
+    private const val MAX_DIAG_ENTRIES = 25
 
     private val lock = Any()
 
@@ -51,6 +56,81 @@ object CaptureQueueStore {
                 prefs.edit().putString(KEY_EVENTS, "[]").apply()
             }
             return raw
+        }
+    }
+
+    fun setListenerConnected(context: Context, connected: Boolean) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val edit = prefs.edit().putBoolean(KEY_LISTENER_CONNECTED, connected)
+            if (connected) {
+                edit.putLong(KEY_LAST_CONNECTED_AT, System.currentTimeMillis())
+            }
+            edit.apply()
+        }
+    }
+
+    fun isListenerConnected(context: Context): Boolean {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_LISTENER_CONNECTED, false)
+        }
+    }
+
+    fun recordDiagnostic(
+        context: Context,
+        pkg: String,
+        title: String,
+        textPreview: String,
+        status: String,
+        reason: String,
+        timestampMs: Long
+    ) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val entries = readJsonArray(prefs.getString(KEY_DIAG_ENTRIES, null))
+            val item = JSONObject().apply {
+                put("pkg", pkg.take(64))
+                put("title", title.take(60))
+                put("text", textPreview.take(140))
+                put("status", status)
+                put("reason", reason.take(120))
+                put("ts", timestampMs)
+            }
+            val next = JSONArray()
+            next.put(item)
+            val keep = entries.length().coerceAtMost(MAX_DIAG_ENTRIES - 1)
+            for (i in 0 until keep) {
+                next.put(entries.get(i))
+            }
+            val seen = prefs.getInt(KEY_TOTAL_SEEN, 0) + 1
+            prefs.edit()
+                .putString(KEY_DIAG_ENTRIES, next.toString())
+                .putInt(KEY_TOTAL_SEEN, seen)
+                .apply()
+        }
+    }
+
+    fun getDiagnosticsJson(context: Context): String {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val out = JSONObject().apply {
+                put("connected", prefs.getBoolean(KEY_LISTENER_CONNECTED, false))
+                put("lastConnectedAtMs", prefs.getLong(KEY_LAST_CONNECTED_AT, 0L))
+                put("totalSeen", prefs.getInt(KEY_TOTAL_SEEN, 0))
+                put("entries", readJsonArray(prefs.getString(KEY_DIAG_ENTRIES, null)))
+            }
+            return out.toString()
+        }
+    }
+
+    fun clearDiagnostics(context: Context) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_DIAG_ENTRIES, "[]")
+                .putInt(KEY_TOTAL_SEEN, 0)
+                .apply()
         }
     }
 

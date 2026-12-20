@@ -60,7 +60,7 @@
 
           <nav class="nav-strip" aria-label="主导航">
             <button type="button" data-tab="home" class="nav-pill">首页</button>
-            <button type="button" data-tab="ledger" class="nav-pill">资产明细</button>
+            <button type="button" data-tab="ledger" class="nav-pill">明细</button>
             <button type="button" data-tab="bills" class="nav-pill">
               <span>账单箱</span>
               <span id="navSyncDot" class="hidden" style="width:6px; height:6px; border-radius:999px; background-color:var(--accent-amber);"></span>
@@ -179,49 +179,27 @@
           </div>
         </section>
 
-        <!-- ==================== TAB 2: ASSETS & DETAILS ==================== -->
+        <!-- ==================== TAB 2: LEDGER & ACCOUNTS ==================== -->
         <section id="tab-ledger" class="hidden stack-lg">
-          <div class="card row-between" style="padding:18px 20px; flex-wrap:wrap;">
-            <div>
-              <div class="text-xs text-muted">净流动资产（已核对余额 − 信用净待还）</div>
-              <div id="netAssetsVal" class="num-lg tabular-nums" style="margin-top:4px;">¥0.00</div>
-            </div>
-            <div class="row-center">
-              <button id="openTransferBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">⇄ 内部转账</button>
-              <button id="manageAccJumpBtn" type="button" class="text-xs" style="color:var(--accent-lavender); padding:8px;">管理账户</button>
-            </div>
-          </div>
-
-          <div class="stack-sm">
-            <div class="row-between text-xs" style="padding:0 4px;">
-              <span class="font-semibold text-sub">流动资产（核对后补导历史旧账不重复倒扣）</span>
-              <span id="liquidTotalVal" class="tabular-nums font-medium">¥0.00</span>
-            </div>
-            <div id="liquidAccountGrid" class="grid-3"></div>
-          </div>
-
-          <div id="creditSection" class="stack-sm">
-            <div class="row-between text-xs" style="padding:0 4px;">
-              <span class="font-semibold text-sub">信用账户（对照本期未还账单核对）</span>
-              <span id="creditTotalVal" class="tabular-nums font-medium" style="color:var(--accent-warm);">待还 ¥0.00</span>
-            </div>
-            <div id="creditAccountGrid" class="grid-2"></div>
-          </div>
-
+          <!-- Primary: Clean Transactions List right on Screen 1 -->
           <div class="card stack-md" style="padding:18px;">
-            <div class="row-between" style="flex-wrap:wrap;">
-              <button id="toggleTxCollapseBtn" type="button" class="row-center text-sm font-semibold" style="min-height:36px;">
-                <span>账单与转账明细</span>
+            <div class="row-between">
+              <button id="toggleTxCollapseBtn" type="button" class="row-center text-sm font-semibold" style="min-height:34px;">
+                <span>消费明细</span>
                 <span id="ledgerCountBadge" class="text-xs text-muted tabular-nums" style="font-weight:400;">(0)</span>
                 <span id="ledgerChevron" class="text-xs text-muted">▾</span>
               </button>
-              <div id="ledgerFilterRow" class="row-center no-scrollbar" style="overflow-x:auto; max-width:100%;"></div>
+              <button id="openTransferBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">⇄ 记转账</button>
             </div>
 
-            <div id="ledgerSearchRow" class="row-center" style="gap:8px; flex-wrap:wrap;">
-              <input id="ledgerSearchInput" type="search" placeholder="搜索商户、分类、日期或金额…" class="input-box text-xs" style="flex:1; min-width:160px; padding:8px 12px;" />
-              <input id="ledgerMonthInput" type="month" class="input-box text-xs" style="width:auto; min-width:128px; padding:7px 10px;" aria-label="按月份筛选" />
-              <button id="ledgerClearFilterBtn" type="button" class="hidden pill-btn text-2xs">清除筛选</button>
+            <div id="ledgerFilterRow" class="row-center no-scrollbar" style="overflow-x:auto; max-width:100%; padding:2px 0;"></div>
+
+            <div id="ledgerSearchRow" class="row-center" style="gap:8px;">
+              <input id="ledgerSearchInput" type="search" placeholder="搜商户、分类或金额…" class="input-box text-xs" style="flex:1; min-width:0; padding:8px 12px;" />
+              <select id="ledgerMonthInput" class="input-box text-xs" style="width:auto; min-width:104px; max-width:130px; padding:8px 10px;" aria-label="按月份筛选">
+                <option value="">全部月份</option>
+              </select>
+              <button id="ledgerClearFilterBtn" type="button" class="hidden pill-btn text-2xs" style="padding:5px 10px;">重置</button>
             </div>
 
             <div id="ledgerListWrap" class="divider-list"></div>
@@ -229,124 +207,184 @@
               <button id="ledgerLoadMoreBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-sub); padding:8px 18px;">加载更多记录</button>
             </div>
           </div>
+
+          <!-- Secondary: Optional Accounts & Balances (compact collapsible card, never dominates Screen 1) -->
+          <details id="ledgerAccountsDetails" class="card" style="padding:16px 18px;">
+            <summary class="row-between" style="cursor:pointer; list-style:none;">
+              <div class="stack-sm" style="gap:2px;">
+                <div class="text-sm font-semibold">我的账户与余额</div>
+                <div id="ledgerAccountsSummaryLine" class="text-xs text-muted">选填 · 点开可核对余额或给信用卡还款</div>
+              </div>
+              <div class="row-center" style="gap:6px; flex-shrink:0;">
+                <span id="netAssetsVal" class="text-sm font-semibold tabular-nums" style="color:var(--text-sub); white-space:nowrap;"></span>
+                <span class="text-xs text-muted">▾</span>
+              </div>
+            </summary>
+
+            <div class="stack-md" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-hairline);">
+              <div class="stack-sm">
+                <div class="row-between text-xs">
+                  <span class="font-medium text-sub">钱包与银行卡</span>
+                  <span id="liquidTotalVal" class="tabular-nums text-muted"></span>
+                </div>
+                <div id="liquidAccountGrid" class="account-strip no-scrollbar"></div>
+              </div>
+
+              <div id="creditSection" class="stack-sm">
+                <div class="row-between text-xs">
+                  <span class="font-medium text-sub">信用卡</span>
+                  <span id="creditTotalVal" class="tabular-nums" style="color:var(--accent-warm);"></span>
+                </div>
+                <div id="creditAccountGrid" class="account-strip no-scrollbar"></div>
+              </div>
+
+              <div class="row-between text-xs" style="padding-top:4px;">
+                <span class="text-2xs text-muted">点击任意卡片可更新余额或记还款</span>
+                <button id="manageAccJumpBtn" type="button" class="text-xs font-medium" style="color:var(--accent-lavender); padding:4px 0;">管理账户 →</button>
+              </div>
+            </div>
+          </details>
         </section>
 
         <!-- ==================== TAB 3: BILLS WORKBENCH ==================== -->
         <section id="tab-bills" class="hidden stack-lg">
           <!-- Android APK Auto-Capture Control Card (hidden on pure web, shown inside APK) -->
-          <div id="androidAutoCaptureCard" class="hidden card stack-md" style="padding:20px; border-color:var(--accent-sage);">
-            <div class="row-between" style="flex-wrap:wrap;">
-              <div>
-                <div class="text-sm font-semibold">⚡ 无感自动抓账（安卓本机版）</div>
-                <div id="androidCaptureSub" class="text-2xs text-muted" style="margin-top:2px;">监听微信、支付宝（含停车免密）、招行、工行等通知与银行短信 · 零联网权限</div>
+          <div id="androidAutoCaptureCard" class="hidden card stack-md" style="padding:18px; border-color:var(--accent-sage);">
+            <div class="row-between" style="gap:8px;">
+              <div class="stack-sm" style="gap:2px; min-width:0;">
+                <div class="text-sm font-semibold">⚡ 自动记账</div>
+                <div id="androidCaptureSub" class="text-2xs text-muted">听通知自动记下微信、支付宝和银行卡消费 · 纯本机不上网</div>
               </div>
-              <span id="androidPermBadge" class="text-2xs font-semibold" style="padding:3px 10px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber);">未开启权限</span>
+              <span id="androidPermBadge" class="text-2xs font-semibold" style="padding:4px 10px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); flex-shrink:0;">未开启</span>
             </div>
+
             <div class="row-wrap" style="gap:8px;">
-              <button id="openAndroidPermBtn" type="button" class="btn-sage btn-tactile" style="padding:8px 14px; font-size:12px;">开启通知使用权</button>
-              <button id="openAndroidBatteryBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">防杀后台设置</button>
-              <button id="syncAndroidNowBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">立即拉取队列</button>
-              <button id="testAndroidCaptureBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-sub);">模拟测试抓账</button>
+              <button id="openAndroidPermBtn" type="button" class="btn-sage btn-tactile" style="padding:8px 14px; font-size:12px;">开启通知权限</button>
+              <button id="rebindAndroidBtn" type="button" class="hidden pill-btn btn-tactile" style="background-color:var(--accent-amber-soft); color:var(--accent-amber); border-color:transparent;">重新连接服务</button>
+              <button id="openAndroidBatteryBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-main);">防杀后台</button>
+              <button id="openAndroidDiagBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">为什么没抓到？</button>
             </div>
+
+            <!-- Local-Only Capture Diagnostics Panel (shown on tap!) -->
+            <div id="androidDiagPanel" class="hidden subtle-row stack-sm" style="border-color:var(--border-strong);">
+              <div class="row-between">
+                <span class="text-xs font-semibold">本机抓账自检</span>
+                <div class="row-center" style="gap:6px;">
+                  <button id="refreshAndroidDiagBtn" type="button" class="text-2xs font-medium" style="color:var(--accent-lavender); padding:2px 6px;">刷新</button>
+                  <button id="clearAndroidDiagBtn" type="button" class="text-2xs text-muted" style="padding:2px 6px;">清空</button>
+                </div>
+              </div>
+              <div id="androidDiagStatus" class="text-2xs text-sub" style="line-height:1.6;"></div>
+              <div id="androidDiagList" class="stack-sm"></div>
+            </div>
+
             <details class="subtle-row text-xs">
-              <summary class="font-medium text-sub" style="cursor:pointer;">一加 / ColorOS 3 步稳定后台抓账指南</summary>
-              <div class="stack-sm text-sub" style="margin-top:8px; line-height:1.6;">
-                <div>1. 点上方「开启通知使用权」，找到 <strong>幽灵记</strong> 并打开开关（微信/支付宝/银行 App 需开启系统通知栏提醒）</div>
-                <div>2. 点「防杀后台设置」→ 电池设为 <strong>允许完全后台行为 / 不优化</strong>，自启动开启</div>
-                <div>3. 上滑进入最近任务列表，点幽灵记右上角 <strong>⋮ → 锁定</strong>，防止系统清理后台</div>
+              <summary class="font-medium text-sub" style="cursor:pointer;">一加 / ColorOS 开启步骤（必看 4 点）</summary>
+              <div class="stack-sm text-sub" style="margin-top:8px; line-height:1.65;">
+                <div>1. <strong>如果通知开关是灰的</strong>：先点 <button id="openAndroidAppDetailsBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline; font-weight:600;">打开应用详情</button> → 右上角 <strong>⋮ → 允许受限设置</strong>，再回来开「通知使用权」</div>
+                <div>2. <strong>微信必查</strong>：微信 → 我 → 设置 → 消息通知 → 打开<strong>「通知显示消息详情」</strong>（否则微信只发“你收到了一条消息”，任何软件都读不到金额）</div>
+                <div>3. <strong>招行 / 工行必查</strong>：微信绑信用卡时，微信常只弹“支付凭证”不带金额——请把<strong>招商银行 / 掌上生活 / 工商银行</strong>的系统通知（或动账短信）打开，幽灵记会靠银行通知自动补全</div>
+                <div>4. <strong>防杀后台</strong>：点上方「防杀后台」选允许后台运行，并在最近任务里点右上角 <strong>⋮ → 锁定</strong></div>
               </div>
             </details>
-            <div id="androidRecentLogWrap" class="hidden stack-sm">
-              <div class="text-2xs font-semibold text-sub">最近自动捕获（已自动去重与识别本人卡互转）：</div>
-              <div id="androidRecentLogList" class="stack-sm"></div>
-            </div>
+
+            <details id="androidRecentLogWrap" class="hidden subtle-row text-xs">
+              <summary id="androidRecentLogSummary" class="font-medium text-sub" style="cursor:pointer;">最近自动记下 0 笔</summary>
+              <div id="androidRecentLogList" class="stack-sm" style="margin-top:8px;"></div>
+            </details>
           </div>
 
-          <div class="card stack-md" style="padding:20px;">
-            <div class="row-between">
+          <!-- Manual Bill Import Card (visible right away!) -->
+          <div class="card stack-md" style="padding:18px;">
+            <div class="row-between" style="gap:8px;">
               <div>
-                <div class="text-sm font-semibold">账单补齐箱</div>
-                <div class="text-2xs text-muted" style="margin-top:2px;">月底丢 1 份主力账单即可补齐漏记；先给你看加了什么，重复与互转自动挡在下面</div>
+                <div class="text-sm font-semibold">导入账单补齐</div>
+                <div class="text-2xs text-muted" style="margin-top:2px;">漏记几天没关系，丢 1 份账单进来，重复的和自己卡互转会自动挡掉</div>
               </div>
-              <button id="mockDrillBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent; flex-shrink:0;">演练识别</button>
+              <button id="mockDrillBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">演练看看</button>
             </div>
-
-            <details class="subtle-row text-xs">
-              <summary class="font-medium text-sub" style="cursor:pointer;">10 秒取账单小抄（微信 / 支付宝 / 招行 / 工行）</summary>
-              <div class="stack-sm text-sub" style="margin-top:10px; line-height:1.65;">
-                <div>• <strong>微信账单</strong>：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账（选加密 <strong>.zip</strong>，解压密码在微信「微信支付」通知里）</div>
-                <div>• <strong>支付宝账单</strong>：我的 → 账单 → 右上角 ⋯ → 开具交易流水证明 → 用于个人对账（密码在支付宝系统消息里）</div>
-                <div>• <strong>招行 / 工行流水</strong>：App 搜「交易流水」→ 导出文字版 <strong>.pdf</strong> 到邮箱/本地（加密 PDF 本机输密码直解）</div>
-                <div>• <strong>安卓选文件提示</strong>：系统文件管理左上角点 <strong>≡ → 下载 (Download)</strong> 即可找到刚下载的账单</div>
-              </div>
-            </details>
 
             <div id="dropZone" class="dropzone" role="button" tabindex="0" aria-label="选择或拖入账单文件">
               <input id="csvFileInput" type="file" accept=".pdf,.zip,.xlsx,.csv,.txt,application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" multiple class="hidden" />
-              <div class="text-sm font-medium">点击选择或拖入微信 / 支付宝 / 银行账单</div>
-              <div class="text-xs text-muted" style="margin-top:4px;">支持 .pdf / 加密 .zip / .xlsx / .csv · 100% 本机离线解密解析</div>
+              <div class="text-sm font-medium">选择微信 / 支付宝 / 银行账单文件</div>
+              <div class="text-xs text-muted" style="margin-top:4px;">支持 PDF、加密 ZIP、Excel、CSV · 纯本机离线解析</div>
             </div>
 
-            <div class="row-between text-2xs text-muted" style="padding:0 2px; flex-wrap:wrap;">
-              <span>如旧版 .xls 请先另存为 .xlsx 或 .csv</span>
-              <button id="anyFilePickerBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline dotted;">找不到文件？用扩展文档模式选择</button>
+            <div class="row-between text-2xs text-muted" style="padding:0 2px; flex-wrap:wrap; gap:6px;">
+              <button id="anyFilePickerBtn" type="button" style="color:var(--accent-lavender); text-decoration:underline dotted;">没看到文件？切到全部文档模式</button>
               <input id="anyFileInput" type="file" accept="application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,text/plain,text/tab-separated-values,application/json,.pdf,.zip,.xlsx,.xls,.csv,.txt,.tsv,.json,.7z,.rar" multiple class="hidden" />
+              <span>旧版 .xls 请先另存为 .xlsx</span>
             </div>
+
+            <details class="subtle-row text-xs">
+              <summary class="font-medium text-sub" style="cursor:pointer;">怎么导出账单？（微信 / 支付宝 / 招行 / 工行）</summary>
+              <div class="stack-sm text-sub" style="margin-top:8px; line-height:1.65;">
+                <div>• <strong>微信</strong>：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单（个人对账 .zip，密码在微信支付消息里）</div>
+                <div>• <strong>支付宝</strong>：我的 → 账单 → 右上角 ⋯ → 开具交易流水证明（个人对账）</div>
+                <div>• <strong>招行 / 工行</strong>：App 搜「交易流水」→ 导出文字版 .pdf 到手机（加密 PDF 直接在本机输密码解）</div>
+                <div>• <strong>找不到刚下的文件</strong>：文件管理左上角点 <strong>≡ → 下载 (Download)</strong></div>
+              </div>
+            </details>
 
             <div id="lastBatchUndoBar" class="hidden subtle-row row-between text-xs" style="background-color:var(--accent-sage-soft); border-color:var(--accent-sage);">
               <span id="lastBatchUndoText">上次导入已完成</span>
-              <button id="undoLastBatchBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-card); color:var(--accent-warm);">撤销整批导入</button>
+              <button id="undoLastBatchBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--bg-card); color:var(--accent-warm);">撤销本次导入</button>
             </div>
 
             <div id="importStaging" class="hidden subtle-row stack-md" style="border-color:var(--border-strong);">
               <div id="stagingDrillNotice" class="hidden text-xs font-medium" style="padding:8px 12px; border-radius:12px; background-color:var(--accent-lavender-soft); color:var(--accent-lavender);">
-                当前为演练预览样本，仅供查看核对流程，不会写入你的真实账本。
+                演练示例：仅展示核对流程，不会改你的真实账本。
               </div>
 
-              <!-- 1. TOP PRIORITY: What is actually being added (plain-language summary + visible list!) -->
+              <!-- 1. TOP PRIORITY: New expenses clearly visible -->
               <div class="staging-hero-card stack-sm">
-                <div class="row-between" style="flex-wrap:wrap;">
+                <div class="row-between" style="flex-wrap:wrap; gap:8px;">
                   <div>
-                    <div id="stagingHeaderTitle" class="text-sm font-semibold" style="color:var(--accent-sage);">本次将新增 0 笔 · ¥0.00</div>
-                    <div id="stagingCoverageText" class="text-2xs text-muted" style="margin-top:2px;">先核对下面这些新增支出准不准</div>
+                    <div id="stagingHeaderTitle" class="text-sm font-semibold" style="color:var(--accent-sage);">本次新增 0 笔 · ¥0.00</div>
+                    <div id="stagingCoverageText" class="text-2xs text-muted" style="margin-top:2px;">先瞄一眼下面这几笔对不对</div>
                   </div>
                   <div class="row-center">
                     <button id="cancelStagingBtn" type="button" class="btn-ghost" style="padding:7px 12px;">取消</button>
-                    <button id="commitStagingBtn" type="button" class="btn-sage btn-tactile" style="padding:7px 14px; font-size:12px;">确认入账</button>
+                    <button id="commitStagingBtn" type="button" class="btn-sage btn-tactile" style="padding:7px 14px; font-size:12px;">确认记下</button>
                   </div>
                 </div>
                 <div id="stagingCategorySummary" class="row-wrap" style="gap:6px; margin-top:2px;"></div>
                 <div id="stagingFileSummaryList" class="hidden stack-sm" style="margin-top:4px;"></div>
               </div>
 
-              <!-- Visible list of new expenses immediately readable (no collapsed details hiding it!) -->
               <div id="stagingNormalsWrap" class="stack-sm">
-                <div id="stagingNormalsSummary" class="text-xs font-semibold text-sub">即将入账的新增消费明细</div>
+                <div id="stagingNormalsSummary" class="text-xs font-semibold text-sub">即将新增的消费</div>
                 <div id="stagingNormalList" class="stack-sm"></div>
               </div>
 
-              <!-- 2. MIDDLE: Only items needing user click (hidden when 0) -->
+              <!-- 2. MIDDLE: Items needing 1 click -->
               <div id="uncertainBox" class="hidden stack-sm">
-                <div class="text-xs font-semibold" style="color:var(--accent-amber);">⚠ 就这几件事需要你点一下（点完确认入账才会记住，未决项可留箱）：</div>
+                <div class="text-xs font-semibold" style="color:var(--accent-amber);">⚠ 还有几笔拿不准，点一下告诉我：</div>
                 <div id="uncertainList" class="stack-sm"></div>
               </div>
 
               <!-- 3. BOTTOM (Collapsed): Filtered duplicates / refunds / transfers -->
               <details class="text-xs subtle-row" id="stagingDedupDetails" style="background-color:var(--bg-card);">
-                <summary id="stagingDedupSummary" class="text-sub font-medium" style="cursor:pointer;">已帮你挡掉 0 笔重复 / 退款 / 内部互转（展开核查或恢复）</summary>
+                <summary id="stagingDedupSummary" class="text-sub font-medium" style="cursor:pointer;">已自动挡掉 0 笔重复 / 退款 / 自己卡互转</summary>
                 <div id="stagingHighlightList" class="stack-sm" style="margin-top:10px;"></div>
               </details>
             </div>
           </div>
 
-          <div class="card stack-sm" style="padding:20px;">
-            <div class="row-between">
-              <div class="text-sm font-semibold">已记住的本地规则</div>
-              <span id="memoryCountBadge" class="text-xs" style="padding:3px 10px; border-radius:999px; background-color:var(--accent-sage-soft); color:var(--accent-sage);">0 条记忆</span>
+          <!-- Quietly collapsed learned preferences at bottom -->
+          <details id="memoryRulesDetails" class="card" style="padding:16px 18px;">
+            <summary class="row-between" style="cursor:pointer; list-style:none;">
+              <div class="text-sm font-medium text-sub">已记住的习惯与规则</div>
+              <div class="row-center" style="gap:6px;">
+                <span id="memoryCountBadge" class="text-2xs" style="padding:2px 9px; border-radius:999px; background-color:var(--bg-subtle); color:var(--text-sub);">0 条</span>
+                <span class="text-xs text-muted">▾</span>
+              </div>
+            </summary>
+            <div class="stack-sm" style="margin-top:10px;">
+              <div class="text-2xs text-muted">你教过幽灵记的本人卡尾号和常用刚需店名，只存在本机，点 × 可删除。</div>
+              <div id="memoryChips" class="row-wrap" style="margin-top:2px;"></div>
             </div>
-            <div class="text-xs text-muted">你确认过的自有卡尾号、刚需商户白名单只保存在本机。</div>
-            <div id="memoryChips" class="row-wrap" style="margin-top:4px;"></div>
-          </div>
+          </details>
         </section>
 
         <!-- ==================== TAB 4: REPORTS ==================== -->

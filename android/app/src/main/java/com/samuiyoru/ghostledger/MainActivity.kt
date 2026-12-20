@@ -6,10 +6,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -18,9 +20,14 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
 
 class MainActivity : AppCompatActivity() {
@@ -28,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupContent: String? = null
+    private var isDarkTheme: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -71,7 +79,7 @@ class MainActivity : AppCompatActivity() {
 
     private val captureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            notifyWebQueueUpdated()
+            notifyWebQueueUpdated(silentWhenEmpty = true)
         }
     }
 
@@ -79,8 +87,20 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        applySystemBarsTheme(false)
+
         webView = WebView(this)
         setContentView(webView)
+
+        // Ensure Android 15 / ColorOS 15 status bar, gesture bar, and keyboard NEVER overlap app chrome
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -103,7 +123,13 @@ class MainActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? {
-                return assetLoader.shouldInterceptRequest(request.url)
+                val res = assetLoader.shouldInterceptRequest(request.url) ?: return null
+                // Fix Android URLConnection missing MIME type for ES module .mjs files (e.g. pdf.min.mjs)
+                val path = request.url.path.orEmpty()
+                if (path.endsWith(".mjs", ignoreCase = true) || path.endsWith(".js", ignoreCase = true)) {
+                    res.mimeType = "application/javascript"
+                }
+                return res
             }
         }
 
@@ -145,6 +171,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Intercept Android system back gesture: close open modal or navigate back to Home tab before exiting app
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript(
+                    "(function(){ return window.__ghostHandleBack ? window.__ghostHandleBack() : false; })()"
+                ) { result ->
+                    if (result != "true") {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
@@ -157,7 +198,11 @@ class MainActivity : AppCompatActivity() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        notifyWebQueueUpdated()
+        // Ask Android/ColorOS to rebind NotificationListenerService whenever permission is enabled
+        if (isListenerEnabled()) {
+            requestServiceRebind()
+        }
+        notifyWebQueueUpdated(silentWhenEmpty = true)
     }
 
     override fun onPause() {
@@ -168,10 +213,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun notifyWebQueueUpdated() {
+    private fun applySystemBarsTheme(dark: Boolean) {
+        isDarkTheme = dark
+        val bgColor = if (dark) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5")
+        @Suppress("DEPRECATION")
+        window.statusBarColor = bgColor
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = bgColor
+        window.decorView.setBackgroundColor(bgColor)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
+    }
+
+    private fun requestServiceRebind(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val cn = ComponentName(this, PaymentNotificationListener::class.java)
+                NotificationListenerService.requestRebind(cn)
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun notifyWebQueueUpdated(silentWhenEmpty: Boolean = true) {
+        val flag = if (silentWhenEmpty) "true" else "false"
         webView.post {
             webView.evaluateJavascript(
-                "if (window.__ghostOnAndroidCaptured) { window.__ghostOnAndroidCaptured(); }",
+                "if (window.__ghostOnAndroidCaptured) { window.__ghostOnAndroidCaptured($flag); }",
                 null
             )
         }
@@ -189,13 +262,46 @@ class MainActivity : AppCompatActivity() {
         fun isNotificationListenerEnabled(): Boolean = isListenerEnabled()
 
         @JavascriptInterface
+        fun isListenerConnected(): Boolean = CaptureQueueStore.isListenerConnected(applicationContext)
+
+        @JavascriptInterface
+        fun requestListenerRebind(): Boolean = requestServiceRebind()
+
+        @JavascriptInterface
         fun drainCapturedEvents(): String = CaptureQueueStore.drainAllJson(applicationContext)
+
+        @JavascriptInterface
+        fun getCaptureDiagnosticsJson(): String = CaptureQueueStore.getDiagnosticsJson(applicationContext)
+
+        @JavascriptInterface
+        fun clearCaptureDiagnostics(): Boolean {
+            CaptureQueueStore.clearDiagnostics(applicationContext)
+            return true
+        }
+
+        @JavascriptInterface
+        fun setStatusBarTheme(dark: Boolean) {
+            runOnUiThread {
+                applySystemBarsTheme(dark)
+            }
+        }
 
         @JavascriptInterface
         fun openNotificationListenerSettings() {
             runOnUiThread {
                 try {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppDetailsSettings() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 } catch (_: Exception) {
                     startActivity(Intent(Settings.ACTION_SETTINGS))
                 }
@@ -234,6 +340,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9-android"
+        fun getAppVersion(): String = "v9.1-android"
     }
 }
