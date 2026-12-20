@@ -27,7 +27,7 @@
   - 新增纯 Kotlin 原生安卓外壳工程（`com.samuiyoru.ghostledger`），采用 `WebViewAssetLoader` 离线托管同一套 PWA 资源，**零 `INTERNET` 联网权限**，并通过 `ACTION_OPEN_DOCUMENT` 与 `ACTION_CREATE_DOCUMENT` 原生接管选账单与 JSON/加密备份导出。
   - 实现本地 `NotificationListenerService` + 多渠道中文支付解析引擎（`PaymentParser.kt`）：覆盖微信支付、支付宝（含下班停车场免密/自动扣款）、招行/工行及主流银行 App 与 ColorOS 银行短信通知；自动过滤验证码、营销优惠券、理财收益与微信普通聊天消息。
   - JS 端实现本地捕获队列桥接与智能归并：① 微信支付 + 绑定信用卡双通知 5 分钟内自动合并为单笔并保留更精准商户名与信用卡账户；② 招行储蓄卡转出 + 工行储蓄卡转入 20 分钟内同额自动识别为本人内部互转（不计消费），工行再向外部转出房租准确记为支出；③ 严格按银行品牌 + 卡种 + 尾号隔离，避免同银行信用卡与储蓄卡串户。
-  - 新增 `.github/workflows/build-apk.yml`，推送代码时自动运行 Kotlin 单元测试并构建可安装 APK；Service Worker 缓存升级至 `v9`。
+  - 新增 `.github/workflows/build-apk.yml`，推送代码时自动运行 Kotlin 单元测试、构建可安装 APK 并自动发布直链至 GitHub Releases（`latest-apk`）；Service Worker 缓存升级至 `v9`。
 
 ### 2026-12-17 · 静默更新（分层清理数据）
 - **优化**：将设置页「清空数据」由一刀切恢复出厂升级为两档清理弹窗：

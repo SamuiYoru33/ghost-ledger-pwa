@@ -13,6 +13,9 @@ on:
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -38,11 +41,23 @@ jobs:
 
       - name: Rename APK cleanly
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk GhostLedger-Android.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk GhostLedger-v9.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: GhostLedger-Android-APK
-          path: GhostLedger-Android.apk
+          path: GhostLedger-v9.apk
           retention-days: 90
+
+      - name: Publish direct-download APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release upload latest-apk GhostLedger-v9.apk --clobber
+          else
+            gh release create latest-apk GhostLedger-v9.apk \
+              --title "幽灵记 Android 本机无感抓账版（自动构建最新 APK）" \
+              --notes "每次推送 main 自动编译最新离线 APK（零联网权限，支持微信/支付宝停车免密/招行/工行通知与短信自动记账）。手机浏览器直接点下方 GhostLedger-v9.apk 即可下载安装。"
+          fi
