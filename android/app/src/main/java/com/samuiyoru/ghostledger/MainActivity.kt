@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -231,7 +232,11 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         if (isListenerEnabled()) {
-            requestServiceRebind()
+            if (PaymentNotificationListener.isServiceLive()) {
+                PaymentNotificationListener.scanActiveNotificationsNow(tryCapture = true)
+            } else {
+                requestServiceRebind(forceToggle = false)
+            }
         }
         notifyWebQueueUpdated(silentWhenEmpty = true)
     }
@@ -267,14 +272,26 @@ class MainActivity : AppCompatActivity() {
         controller.isAppearanceLightNavigationBars = !dark
     }
 
-    private fun requestServiceRebind(): Boolean {
+    private fun requestServiceRebind(forceToggle: Boolean = false): Boolean {
         return try {
+            val cn = ComponentName(this, PaymentNotificationListener::class.java)
+            if (forceToggle) {
+                packageManager.setComponentEnabledSetting(
+                    cn,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                packageManager.setComponentEnabledSetting(
+                    cn,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val cn = ComponentName(this, PaymentNotificationListener::class.java)
                 NotificationListenerService.requestRebind(cn)
                 true
             } else {
-                false
+                forceToggle
             }
         } catch (_: Exception) {
             false
@@ -303,16 +320,27 @@ class MainActivity : AppCompatActivity() {
         fun isNotificationListenerEnabled(): Boolean = isListenerEnabled()
 
         @JavascriptInterface
-        fun isListenerConnected(): Boolean = CaptureQueueStore.isListenerConnected(applicationContext)
+        fun isListenerConnected(): Boolean = PaymentNotificationListener.isServiceLive()
 
         @JavascriptInterface
-        fun requestListenerRebind(): Boolean = requestServiceRebind()
+        fun requestListenerRebind(): Boolean = requestServiceRebind(forceToggle = true)
+
+        @JavascriptInterface
+        fun scanActiveStatusBarNow(): Int = PaymentNotificationListener.scanActiveNotificationsNow(tryCapture = true)
 
         @JavascriptInterface
         fun drainCapturedEvents(): String = CaptureQueueStore.drainAllJson(applicationContext)
 
         @JavascriptInterface
-        fun getCaptureDiagnosticsJson(): String = CaptureQueueStore.getDiagnosticsJson(applicationContext)
+        fun getCaptureDiagnosticsJson(): String {
+            return try {
+                val obj = JSONObject(CaptureQueueStore.getDiagnosticsJson(applicationContext))
+                obj.put("liveBound", PaymentNotificationListener.isServiceLive())
+                obj.toString()
+            } catch (_: Exception) {
+                CaptureQueueStore.getDiagnosticsJson(applicationContext)
+            }
+        }
 
         @JavascriptInterface
         fun clearCaptureDiagnostics(): Boolean {
@@ -436,6 +464,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.2-android"
+        fun getAppVersion(): String = "v9.2.2-android"
     }
 }

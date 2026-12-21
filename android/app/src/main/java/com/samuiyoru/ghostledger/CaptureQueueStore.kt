@@ -12,6 +12,8 @@ object CaptureQueueStore {
     private const val KEY_LISTENER_CONNECTED = "listener_connected"
     private const val KEY_LAST_CONNECTED_AT = "listener_last_connected_at"
     private const val KEY_TOTAL_SEEN = "listener_total_seen"
+    private const val KEY_RAW_CALLBACKS = "listener_raw_callbacks"
+    private const val KEY_ACTIVE_SNAPSHOT = "listener_active_snapshot_json"
     private const val KEY_EVENING_ENABLED = "evening_reminder_enabled"
     private const val KEY_EVENING_HOUR = "evening_reminder_hour"
     private const val KEY_UNCLAIMED_COUNT = "unclaimed_count"
@@ -157,6 +159,21 @@ object CaptureQueueStore {
         }
     }
 
+    fun incrementRawCallbacks(context: Context) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val cur = prefs.getInt(KEY_RAW_CALLBACKS, 0) + 1
+            prefs.edit().putInt(KEY_RAW_CALLBACKS, cur).apply()
+        }
+    }
+
+    fun saveActiveSnapshot(context: Context, snapshot: JSONArray) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putString(KEY_ACTIVE_SNAPSHOT, snapshot.toString()).apply()
+        }
+    }
+
     fun getDiagnosticsJson(context: Context): String {
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -164,6 +181,8 @@ object CaptureQueueStore {
                 put("connected", prefs.getBoolean(KEY_LISTENER_CONNECTED, false))
                 put("lastConnectedAtMs", prefs.getLong(KEY_LAST_CONNECTED_AT, 0L))
                 put("totalSeen", prefs.getInt(KEY_TOTAL_SEEN, 0))
+                put("rawCallbacks", prefs.getInt(KEY_RAW_CALLBACKS, 0))
+                put("activeSnapshot", readJsonArray(prefs.getString(KEY_ACTIVE_SNAPSHOT, null)))
                 put("entries", readJsonArray(prefs.getString(KEY_DIAG_ENTRIES, null)))
             }
             return out.toString()
@@ -175,7 +194,9 @@ object CaptureQueueStore {
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             prefs.edit()
                 .putString(KEY_DIAG_ENTRIES, "[]")
+                .putString(KEY_ACTIVE_SNAPSHOT, "[]")
                 .putInt(KEY_TOTAL_SEEN, 0)
+                .putInt(KEY_RAW_CALLBACKS, 0)
                 .apply()
         }
     }

@@ -6867,6 +6867,7 @@ function ingestCapturedPaymentEvents(events, silent = false) {
 function syncAndroidCaptureQueue(silentWhenEmpty = true) {
   if (!isAndroidBridgeAvailable()) return { added: 0, merged: 0, transfers: 0 };
   try {
+    try { window.GhostAndroid.scanActiveStatusBarNow?.(); } catch (e) {}
     const raw = window.GhostAndroid.drainCapturedEvents();
     const list = raw ? JSON.parse(raw) : [];
     const res = ingestCapturedPaymentEvents(list, false);
@@ -6901,59 +6902,124 @@ function renderAndroidDiagnostics() {
   if (!panel || !statusEl || !listEl || !isAndroidBridgeAvailable()) return;
 
   let enabled = false;
-  let connected = false;
-  let diag = { connected: false, totalSeen: 0, entries: [] };
+  let liveBound = false;
+  let activeScanRet = -1;
+  let diag = { connected: false, liveBound: false, rawCallbacks: 0, totalSeen: 0, activeSnapshot: [], entries: [] };
   try { enabled = Boolean(window.GhostAndroid.isNotificationListenerEnabled()); } catch (e) {}
+  try {
+    if (typeof window.GhostAndroid.scanActiveStatusBarNow === 'function') {
+      activeScanRet = Number(window.GhostAndroid.scanActiveStatusBarNow());
+    }
+  } catch (e) {}
   try {
     if (typeof window.GhostAndroid.getCaptureDiagnosticsJson === 'function') {
       const raw = window.GhostAndroid.getCaptureDiagnosticsJson();
       if (raw) diag = JSON.parse(raw);
     }
-    connected = typeof window.GhostAndroid.isListenerConnected === 'function'
-      ? Boolean(window.GhostAndroid.isListenerConnected())
-      : Boolean(diag.connected);
+    if (typeof diag.liveBound === 'boolean') {
+      liveBound = diag.liveBound;
+    } else if (typeof window.GhostAndroid.isListenerConnected === 'function') {
+      liveBound = Boolean(window.GhostAndroid.isListenerConnected());
+    } else {
+      liveBound = Boolean(diag.connected);
+    }
   } catch (e) {}
+
+  const activeList = Array.isArray(diag.activeSnapshot) ? diag.activeSnapshot : [];
+  const entries = Array.isArray(diag.entries) ? diag.entries : [];
+  const rawCallbacks = Number(diag.rawCallbacks || 0);
+  const totalSeen = Number(diag.totalSeen || 0);
 
   const lines = [
     `1. 系统通知权限：${enabled ? '已开启 ✓' : '未开启（请先开启，若开关置灰请先点「打开应用详情」允许受限设置）'}`,
-    `2. 后台监听服务：${connected ? '已连上 ✓' : (enabled ? '暂未连上（点「重新连接服务」或重启一次 App）' : '未启动')}`,
-    `3. 已收到支付/银行类通知：${diag.totalSeen || 0} 条`
+    `2. 后台监听服务：${liveBound ? '正在运行 ✓' : (enabled ? '暂未连上系统（请点上方「重新连接服务」，或去通知使用权里关掉再重开）' : '未启动')}`,
+    `3. 监听管道统计：收到系统回调 ${rawCallbacks} 次 · 状态栏可读 ${activeList.length} 条 · 支付类 ${totalSeen} 条`
   ];
   clearChildren(statusEl);
   lines.forEach(l => statusEl.appendChild(el('div', null, l)));
 
   clearChildren(listEl);
-  const entries = Array.isArray(diag.entries) ? diag.entries : [];
+
+  const hasRedacted = activeList.some(it => it && it.redacted) ||
+    entries.some(it => it && String(it.reason || '').includes('敏感通知'));
+  if (hasRedacted) {
+    listEl.appendChild(
+      el('div', {
+        className: 'diag-item',
+        style: 'border-color:var(--accent-amber); background-color:var(--accent-amber-soft);'
+      },
+      el('div', { className: 'text-2xs font-semibold', style: 'color:var(--accent-amber);' }, '⚠️ 检测到安卓 15 / ColorOS 隐藏了通知正文'),
+      el('div', { className: 'text-2xs text-sub', style: 'line-height:1.55;' },
+        '系统把含 4 位卡号或银行消费的通知判成了「敏感通知」，对外屏蔽了具体金额。请检查：手机「设置 → 通知与控制中心」里是否开启了隐藏敏感通知，以及招行/微信 App 是否允许通知显示详情。'
+      )
+      )
+    );
+  }
+
   if (entries.length === 0) {
     listEl.appendChild(
-      el('div', { className: 'text-2xs text-muted', style: 'padding:6px 2px;' },
+      el('div', { className: 'text-2xs text-muted', style: 'padding:4px 2px; line-height:1.55;' },
         enabled
-          ? '暂时还没收到任何支付/银行通知。请确认微信已开「通知显示消息详情」，招行/工行/支付宝系统通知已打开，再试着付一笔 1 元测试看看。'
+          ? (liveBound
+            ? '暂未捕获到支付/银行记账通知。点上方「5 秒后发测试通知」可立即验证链路是否畅通。'
+            : '服务尚未绑定成功，请先点上方「重新连接服务」或重启一次 App。')
           : '开启通知权限后，这里会实时显示手机收到了哪些通知、以及为什么记下或被过滤。'
       )
     );
-    return;
+  } else {
+    entries.slice(0, 8).forEach(item => {
+      const d = item.ts ? new Date(item.ts) : null;
+      const pad = n => String(n).padStart(2, '0');
+      const timeStr = d ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+      const badgeCls = item.status === 'captured' ? 'ok' : (item.status === 'duplicate' ? 'muted' : 'warn');
+      const badgeTxt = item.status === 'captured' ? '已记下' : (item.status === 'duplicate' ? '已去重' : '未入账');
+      const preview = [item.title, item.text].filter(Boolean).join(' · ').slice(0, 80);
+
+      listEl.appendChild(
+        el('div', { className: 'diag-item' },
+          el('div', { className: 'row-between', style: 'gap:6px;' },
+            el('span', { className: 'text-2xs font-semibold text-sub' }, `${friendlyPkgName(item.pkg)} ${timeStr}`),
+            el('span', { className: `diag-badge ${badgeCls}` }, badgeTxt)
+          ),
+          preview ? el('div', { className: 'text-2xs text-muted', style: 'word-break:break-all;' }, preview) : null,
+          el('div', { className: 'text-2xs', style: `color:${item.status === 'captured' ? 'var(--accent-sage)' : 'var(--accent-amber)'};` }, item.reason || '')
+        )
+      );
+    });
   }
 
-  entries.slice(0, 10).forEach(item => {
-    const d = item.ts ? new Date(item.ts) : null;
-    const pad = n => String(n).padStart(2, '0');
-    const timeStr = d ? `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
-    const badgeCls = item.status === 'captured' ? 'ok' : (item.status === 'duplicate' ? 'muted' : 'warn');
-    const badgeTxt = item.status === 'captured' ? '已记下' : (item.status === 'duplicate' ? '已去重' : '未入账');
-    const preview = [item.title, item.text].filter(Boolean).join(' · ').slice(0, 80);
-
+  // Live Status-Bar X-Ray Snapshot (purely local, reveals exact pkg + text delivered by ColorOS)
+  if (enabled) {
     listEl.appendChild(
-      el('div', { className: 'diag-item' },
-        el('div', { className: 'row-between', style: 'gap:6px;' },
-          el('span', { className: 'text-2xs font-semibold text-sub' }, `${friendlyPkgName(item.pkg)} ${timeStr}`),
-          el('span', { className: `diag-badge ${badgeCls}` }, badgeTxt)
-        ),
-        preview ? el('div', { className: 'text-2xs text-muted', style: 'word-break:break-all;' }, preview) : null,
-        el('div', { className: 'text-2xs', style: `color:${item.status === 'captured' ? 'var(--accent-sage)' : 'var(--accent-amber)'};` }, item.reason || '')
+      el('div', { className: 'text-2xs font-semibold text-sub', style: 'margin-top:6px; padding-top:6px; border-top:1px dashed var(--border-hairline);' },
+        `状态栏实时扫描（${activeList.length} 条 · 纯本机）`
       )
     );
-  });
+    if (activeList.length === 0) {
+      listEl.appendChild(
+        el('div', { className: 'text-2xs text-muted', style: 'padding:2px; line-height:1.55;' },
+          activeScanRet < 0
+            ? '监听服务当前未挂载，无法读取状态栏（请点上方「重新连接服务」）。'
+            : '系统当前返回 0 条可读通知。若状态栏顶部明明有银行图标，说明 ColorOS 拦截了通知读取，请检查「通知使用权」或系统隐私保护设置。'
+        )
+      );
+    } else {
+      activeList.slice(0, 8).forEach(it => {
+        const friendly = friendlyPkgName(it.pkg);
+        const label = friendly === it.pkg ? it.pkg : `${friendly} (${it.pkg})`;
+        const bodyTxt = [it.title, it.text].filter(Boolean).join(' · ').slice(0, 85) || '（系统未传回正文）';
+        listEl.appendChild(
+          el('div', { className: 'diag-item', style: 'padding:6px 8px;' },
+            el('div', { className: 'row-between', style: 'gap:6px;' },
+              el('span', { className: 'text-2xs font-medium text-sub', style: 'word-break:break-all;' }, label),
+              it.redacted ? el('span', { className: 'diag-badge warn' }, '正文被隐藏') : null
+            ),
+            el('div', { className: 'text-2xs text-muted', style: 'word-break:break-all;' }, bodyTxt)
+          )
+        );
+      });
+    }
+  }
 }
 
 function renderAndroidCaptureUI() {

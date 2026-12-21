@@ -21,12 +21,12 @@ class EveningReminderReceiver : BroadcastReceiver() {
         const val ACTION_EVENING_REMINDER = "com.samuiyoru.ghostledger.ACTION_EVENING_REMINDER"
         const val ACTION_FIRE_SELF_TEST = "com.samuiyoru.ghostledger.ACTION_FIRE_SELF_TEST"
         const val EXTRA_SELF_TEST_MARKER = "ghost_self_test"
+        const val CHANNEL_SELF_TEST = "ghost_self_test_channel"
+        const val NOTIF_ID_SELF_TEST = 9212
         private const val CHANNEL_REMINDER = "ghost_evening_claim"
-        private const val CHANNEL_SELF_TEST = "ghost_self_test_channel"
         private const val REQ_REMINDER = 9201
         private const val REQ_SELF_TEST = 9202
         private const val NOTIF_ID_REMINDER = 9211
-        private const val NOTIF_ID_SELF_TEST = 9212
 
         fun hasNotificationPermission(context: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -139,7 +139,9 @@ class EveningReminderReceiver : BroadcastReceiver() {
             val notif = NotificationCompat.Builder(context, CHANNEL_SELF_TEST)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle("招商银行")
-                .setContentText("信用卡通知：您尾号8821的信用卡消费1.00元 [测试]")
+                .setContentText("信用卡通知：招商银行信用卡消费1.00元 [测试]")
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(openPi)

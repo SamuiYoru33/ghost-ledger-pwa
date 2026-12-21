@@ -207,5 +207,27 @@ class PaymentParserTest {
         assertEquals("8821", wxBankOfficial.cardLast4)
         assertTrue(wxBankOfficial.needsClaim)
     }
+
+    @Test
+    fun parsesSelfTestWithoutFourDigitCodeAndDetectsRedaction() {
+        val selfTest = PaymentParser.parse(
+            pkg = "cmb.pb",
+            title = "招商银行",
+            text = "信用卡通知：招商银行信用卡消费1.00元 [测试]",
+            timestampMs = 1_766_100_000_000L,
+            isSelfTest = true
+        )
+        assertNotNull(selfTest)
+        assertEquals("bank_credit", selfTest!!.channel)
+        assertEquals("out", selfTest.direction)
+        assertEquals(100L, selfTest.amountCents)
+        assertEquals("招行", selfTest.bankBrand)
+        assertTrue(selfTest.isCredit)
+        assertTrue(selfTest.isSelfTest)
+
+        assertTrue(PaymentNotificationListener.isRedactedText("招商银行", "Sensitive notification content hidden"))
+        assertTrue(PaymentNotificationListener.isRedactedText("招商银行", "敏感通知内容已隐藏"))
+        assertFalse(PaymentNotificationListener.isRedactedText("招商银行", "信用卡消费39元"))
+    }
 }
 

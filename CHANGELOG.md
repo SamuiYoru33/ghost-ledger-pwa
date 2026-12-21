@@ -6,6 +6,15 @@
 
 ## [PWA + Android 本机版] 正式版迭代
 
+### 2026-12-20 · v9.2.2（Android 15 / ColorOS 15 抓账深度修复、状态栏实时透视与补抓、可靠自测链路）
+- **修复自测通知与真实监听连接态失真**：
+  - `PaymentNotificationListener.kt` 改用系统不可剥离字段（`sbn.id`、`channelId`、`[测试]` 标记）识别本机自测通知，避免 Android 15 / ColorOS 剥离自定义 `Bundle` 扩展字段导致自测被静默丢弃；同步移除自测文案中的 4 位卡号数字并声明 `VISIBILITY_PUBLIC`，防止被系统误判为敏感验证码通知。
+  - 修复 `MainActivity.isListenerConnected()` 误读 `SharedPreferences` 历史缓存的问题，改为实时检测进程内 `PaymentNotificationListener.isServiceLive()` 绑定状态；「重新连接服务」按钮升级为组件禁用/启用切换 + `NotificationListenerService.requestRebind()`，解决 ColorOS 覆盖安装或休眠后监听器假死不重连问题；`AndroidManifest.xml` 显式声明 `default_filter_types="conversations|alerting|silent"`。
+- **状态栏实时扫描补抓与 Android 15 敏感通知遮蔽检测**：
+  - `PaymentNotificationListener.kt` 新增 `onNotificationPosted` 首行原始回调计数（`rawCallbacks`）、`publicVersion` 兜底正文提取，以及 `scanActiveNotificationsNow()` 状态栏实时扫描：在监听连接、回到 App 或点击刷新自检时主动扫描 `activeNotifications`，既可补抓未读的银行/支付通知（自动去重），又可在纯本机自检面板直接展示当前状态栏可见通知的包名与正文快照。
+  - 新增 Android 15 / ColorOS 敏感通知隐藏正文检测（`Sensitive notification content hidden` / `敏感通知内容已隐藏` 等），命中时在自检面板自动弹出醒目提示与排查引导。
+- **版本与测试**：补充自测文案与敏感隐藏识别 JUnit 单元测试；APK 升级至 `9.2.2`（`versionCode 12`），Service Worker 缓存升级至 `v9.2.2`，继续保持零 `INTERNET` 权限。
+
 ### 2026-12-20 · v9.2（智能 1 秒认领与高频习惯自动记、每晚 21:00 本机轻提醒、微信银行公众号通道与双层免花钱测试）
 - **智能 1 秒认领与高频固定开销自动习惯引擎**：
   - `PaymentParser.kt` 新增 `needsClaim` 盲抓识别（如招行 App `信用卡通知：您尾号xxx的信用卡消费xx元` 或无商户名的微信通知），金额立即计入首页「本期已花」但标记为「待认领」，避免直接堆进「其他」分类。
