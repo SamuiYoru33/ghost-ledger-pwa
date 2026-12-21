@@ -566,6 +566,21 @@
           <div class="card stack-sm" style="padding:20px;">
             <div class="text-sm font-semibold">本地数据备份与迁移</div>
             <div class="text-xs text-muted">账本与导入文件仅保存在本机。导出的 JSON 备份含明文账目，请妥善保管；也支持设密码导出加密备份，可在 PWA 网页版与安卓 APK 之间自由互导。</div>
+
+            <!-- Android SAF Local-Folder Auto-Backup (Zero INTERNET permission!) -->
+            <div id="androidAutoBackupBox" class="hidden subtle-row stack-sm" style="margin-top:4px; border-color:var(--border-strong);">
+              <div class="row-between" style="gap:8px;">
+                <span class="text-xs font-semibold">📁 本机文件夹自动备份</span>
+                <span id="androidAutoBackupBadge" class="text-2xs font-semibold" style="padding:3px 9px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); flex-shrink:0;">未开启</span>
+              </div>
+              <div id="androidAutoBackupInfo" class="text-2xs text-muted" style="line-height:1.55;">授权一个本机文件夹后，记账时自动把最新备份写入手机目录（依然零联网），卸载、清缓存或换机都能一键恢复。</div>
+              <div class="row-wrap" style="gap:8px;">
+                <button id="pickAutoBackupFolderBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">选择本机备份文件夹</button>
+                <button id="runAutoBackupNowBtn" type="button" class="hidden pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">立即备份一次</button>
+                <button id="clearAutoBackupFolderBtn" type="button" class="hidden pill-btn btn-tactile" style="background-color:var(--bg-subtle); color:var(--text-muted);">取消绑定</button>
+              </div>
+            </div>
+
             <div class="row-wrap" style="margin-top:4px;">
               <button id="exportBackupBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-sage-soft); color:var(--accent-sage); border-color:transparent;">导出 JSON 备份</button>
               <button id="exportEncryptedBackupBtn" type="button" class="pill-btn btn-tactile" style="background-color:var(--accent-lavender-soft); color:var(--accent-lavender); border-color:transparent;">导出加密备份</button>
@@ -577,7 +592,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap; gap:12px;">
             <button id="replayOnboardingBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">重新调整首次引导</button>
-            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9 · 检查更新</button>
+            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.3 · 检查更新</button>
             <button id="clearAllBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">清空数据</button>
           </div>
         </section>

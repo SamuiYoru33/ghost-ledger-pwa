@@ -109,7 +109,13 @@ class PaymentNotificationListener : NotificationListenerService() {
                 snapshot.put(item)
             }
 
-            if (tryCapture) {
+            val isOwnSelfTest = (rawPkg == packageName) && (
+                sbn.id == EveningReminderReceiver.NOTIF_ID_SELF_TEST ||
+                    notif.channelId == EveningReminderReceiver.CHANNEL_SELF_TEST ||
+                    "$title $body".contains("[测试]")
+                )
+
+            if (tryCapture && !isOwnSelfTest) {
                 if (processStatusBarNotification(sbn, fromActiveScan = true)) {
                     capturedAny = true
                 }

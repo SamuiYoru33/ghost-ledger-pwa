@@ -6,6 +6,19 @@
 
 ## [PWA + Android 本机版] 正式版迭代
 
+### 2026-12-21 · v9.3（固定签名正式版 APK、关闭调试模式、本机文件夹自动备份防丢账与启动/提醒加固）
+- **固定签名正式版构建与隐私安全加固（P0）**：
+  - 统一使用固定发布密钥对公开版（GitHub Actions `assembleRelease`）与本地私人定制版签名，今后更新可直接覆盖安装、不再因临时调试签名漂移而要求卸载重装。
+  - `android/app/build.gradle.kts` 正式发布包显式关闭 `isDebuggable = false`，彻底堵住通过 `adb run-as` 读取本地账本的风险；继续保持零 `INTERNET` 权限。
+- **本机文件夹自动备份（SAF 持久化目录授权，零联网）（P0）**：
+  - `MainActivity.kt` 与 `CaptureQueueStore.kt` 新增 Android Storage Access Framework（`ACTION_OPEN_DOCUMENT_TREE` + 持久化权限 + 原生 `DocumentsContract`）本地目录自动备份能力。
+  - 设置页「本地数据备份与迁移」新增 **「本机文件夹自动备份」** 模块：授权一次本机文件夹后，记账与日常使用期间每 12 小时静默写入 `ghost-ledger-auto-latest.json` 及月度副本 `ghost-ledger-auto-YYYY-MM.json`（同时支持「立即备份一次」与取消绑定），卸载、清缓存或换机均可一键恢复。
+- **日常稳定性修复（P1）**：
+  - 新增 `BootRescheduleReceiver.kt`（监听 `BOOT_COMPLETED` / `LOCKED_BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`），重启手机或更新应用后自动恢复晚间认领提醒，并对齐提醒文案为全部待认领笔数。
+  - 修复深色模式冷启动白闪：`MainActivity.kt` 启动即按上次保存主题或系统深浅色同步设置状态栏与 `WebView` 底色，`app.js` 首次冷启动默认跟随系统 `prefers-color-scheme`。
+  - 修复状态栏自测通知刷屏诊断日志：`PaymentNotificationListener.kt` 在主动扫描状态栏时跳过本机自测通知；优化回前台/启动时的队列同步为静默模式。
+- **版本**：APK 升级至 `9.3.0`（`versionCode 13`），Service Worker 缓存升级至 `v9.3`。
+
 ### 2026-12-20 · v9.2.2（Android 15 / ColorOS 15 抓账深度修复、状态栏实时透视与补抓、可靠自测链路）
 - **修复自测通知与真实监听连接态失真**：
   - `PaymentNotificationListener.kt` 改用系统不可剥离字段（`sbn.id`、`channelId`、`[测试]` 标记）识别本机自测通知，避免 Android 15 / ColorOS 剥离自定义 `Bundle` 扩展字段导致自测被静默丢弃；同步移除自测文案中的 4 位卡号数字并声明 `VISIBILITY_PUBLIC`，防止被系统误判为敏感验证码通知。

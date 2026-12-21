@@ -34,20 +34,35 @@ jobs:
         with:
           gradle-version: '8.8'
 
-      - name: Run Kotlin parser unit tests & build APK
-        working-directory: android
+      - name: Decode fixed release keystore
+        env:
+          GHOST_KEYSTORE_BASE64: ${{ secrets.GHOST_KEYSTORE_BASE64 }}
         run: |
-          gradle testDebugUnitTest assembleDebug --no-daemon
+          if [ -z "$GHOST_KEYSTORE_BASE64" ]; then
+            echo "ERROR: GHOST_KEYSTORE_BASE64 secret is missing!"
+            exit 1
+          fi
+          echo "$GHOST_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/ghost-ledger-release.jks"
 
-      - name: Rename APK cleanly
+      - name: Run Kotlin parser unit tests & build signed release APK
+        working-directory: android
+        env:
+          GHOST_KEYSTORE_PATH: ${{ runner.temp }}/ghost-ledger-release.jks
+          GHOST_KEYSTORE_PASS: ${{ secrets.GHOST_KEYSTORE_PASS }}
+          GHOST_KEY_ALIAS: ${{ secrets.GHOST_KEY_ALIAS }}
+          GHOST_KEY_PASS: ${{ secrets.GHOST_KEY_PASS }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk GhostLedger-v9.2.2.apk
+          gradle testDebugUnitTest assembleRelease --no-daemon
+
+      - name: Rename signed release APK cleanly
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk GhostLedger-v9.3.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: GhostLedger-Android-APK
-          path: GhostLedger-v9.2.2.apk
+          path: GhostLedger-v9.3.apk
           retention-days: 90
 
       - name: Publish direct-download APK to GitHub Releases
@@ -55,9 +70,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk GhostLedger-v9.2.2.apk --clobber
+            gh release upload latest-apk GhostLedger-v9.3.apk --clobber
           else
-            gh release create latest-apk GhostLedger-v9.2.2.apk \
-              --title "幽灵记 Android 本机无感抓账版（自动构建最新 APK）" \
-              --notes "每次推送 main 自动编译最新离线 APK（零联网权限，支持招行App/微信支付与银行公众号/支付宝停车免密/工行通知与短信自动记账 + 晚间 5 秒认领提醒 + 状态栏实时透视自检）。手机浏览器直接点下方 GhostLedger-v9.2.2.apk 即可下载安装。"
+            gh release create latest-apk GhostLedger-v9.3.apk \
+              --title "幽灵记 Android 本机无感抓账版（固定签名正式版 APK）" \
+              --notes "每次推送 main 自动编译最新固定签名正式版 APK（零联网权限、关闭调试模式、支持本机文件夹自动备份防丢账、支持微信/支付宝/招行/工行自动记账与晚间轻提醒）。手机浏览器直接点下方 GhostLedger-v9.3.apk 即可下载覆盖安装。"
           fi

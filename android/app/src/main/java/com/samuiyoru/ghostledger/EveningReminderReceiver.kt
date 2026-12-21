@@ -174,7 +174,7 @@ class EveningReminderReceiver : BroadcastReceiver() {
                         val notif = NotificationCompat.Builder(context, CHANNEL_REMINDER)
                             .setSmallIcon(R.mipmap.ic_launcher)
                             .setContentTitle("幽灵记 · 睡前 5 秒认领")
-                            .setContentText("还有 $unclaimed 笔刚抓到的消费未标分类，趁记得点一下？")
+                            .setContentText("目前还有 $unclaimed 笔未标分类的消费，趁记得点一下？")
                             .setAutoCancel(true)
                             .setContentIntent(openPi)
                             .build()

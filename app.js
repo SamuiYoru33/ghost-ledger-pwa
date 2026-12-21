@@ -328,7 +328,7 @@ function createFreshState() {
     writerTab: TAB_INSTANCE_ID,
     onboarded: false,
     budgetConfigured: false,
-    theme: 'light',
+    theme: (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light',
     ghostOverride: 'auto',
     cycleMode: 'month',
     billingDay: 1,
@@ -402,6 +402,9 @@ function normalizeStateInPlace(s) {
   s.schemaVersion = SCHEMA_VERSION;
   s.rev = Number.isSafeInteger(s.rev) ? s.rev : 0;
   if (s.budgetConfigured === undefined) s.budgetConfigured = false;
+  if (s.theme !== 'light' && s.theme !== 'dark') {
+    s.theme = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
   if (!['month', 'payday', 'billing'].includes(s.cycleMode)) s.cycleMode = 'month';
   s.billingDay = Math.min(31, Math.max(1, parseInt(s.billingDay, 10) || 1));
   s.includeFixedInHero = Boolean(s.includeFixedInHero);
@@ -693,6 +696,9 @@ function commitMutation(mutatorFn) {
     return false;
   }
   state = candidate;
+  if (typeof scheduleSilentAndroidAutoBackup === 'function') {
+    scheduleSilentAndroidAutoBackup();
+  }
   return true;
 }
 
@@ -7147,7 +7153,131 @@ function renderAndroidCaptureUI() {
       st.style.color = enabled && connected ? 'var(--accent-sage)' : 'var(--accent-amber)';
     }
   }
+  renderAndroidAutoBackupUI();
 }
+
+let silentAutoBackupTimer = null;
+
+function getAndroidAutoBackupConfig() {
+  if (!isAndroidBridgeAvailable() || typeof window.GhostAndroid.getAutoBackupConfigJson !== 'function') {
+    return { supported: false, configured: false, folderName: '', lastBackupAtMs: 0, lastFileName: '' };
+  }
+  try {
+    const raw = window.GhostAndroid.getAutoBackupConfigJson();
+    const parsed = raw ? JSON.parse(raw) : {};
+    return {
+      supported: true,
+      configured: Boolean(parsed.configured),
+      folderName: String(parsed.folderName || ''),
+      lastBackupAtMs: Number(parsed.lastBackupAtMs || 0),
+      lastFileName: String(parsed.lastFileName || '')
+    };
+  } catch (e) {
+    return { supported: true, configured: false, folderName: '', lastBackupAtMs: 0, lastFileName: '' };
+  }
+}
+
+function renderAndroidAutoBackupUI() {
+  const box = document.getElementById('androidAutoBackupBox');
+  if (!box) return;
+  const cfg = getAndroidAutoBackupConfig();
+  if (!cfg.supported) {
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  const badge = document.getElementById('androidAutoBackupBadge');
+  const info = document.getElementById('androidAutoBackupInfo');
+  const pickBtn = document.getElementById('pickAutoBackupFolderBtn');
+  const nowBtn = document.getElementById('runAutoBackupNowBtn');
+  const clearBtn = document.getElementById('clearAutoBackupFolderBtn');
+
+  if (cfg.configured) {
+    if (badge) {
+      badge.textContent = '已开启 ✓';
+      badge.style.backgroundColor = 'var(--accent-sage-soft)';
+      badge.style.color = 'var(--accent-sage)';
+    }
+    let timeText = '尚未写入';
+    if (cfg.lastBackupAtMs > 0) {
+      const d = new Date(cfg.lastBackupAtMs);
+      const pad = n => String(n).padStart(2, '0');
+      timeText = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    if (info) {
+      info.textContent = `备份目录：${cfg.folderName || '已选文件夹'} · 最近自动备份：${timeText}（生成 ghost-ledger-auto-latest.json + 月度副本，零联网）`;
+    }
+    if (pickBtn) pickBtn.textContent = '更换文件夹';
+    nowBtn?.classList.remove('hidden');
+    clearBtn?.classList.remove('hidden');
+  } else {
+    if (badge) {
+      badge.textContent = '未开启';
+      badge.style.backgroundColor = 'var(--accent-amber-soft)';
+      badge.style.color = 'var(--accent-amber)';
+    }
+    if (info) {
+      info.textContent = '授权一次手机文件夹后，记账时自动把最新备份写入手机目录（依然零联网），卸载、清缓存或换机都能一键找回。';
+    }
+    if (pickBtn) pickBtn.textContent = '选择本机备份文件夹';
+    nowBtn?.classList.add('hidden');
+    clearBtn?.classList.add('hidden');
+  }
+}
+
+function runAndroidAutoBackup(manual = false) {
+  if (isDemoMode) {
+    if (manual) showToast('示例模式下不覆盖你的真实备份文件夹');
+    return false;
+  }
+  const cfg = getAndroidAutoBackupConfig();
+  if (!cfg.supported || !cfg.configured) {
+    if (manual) showToast('请先选择一个本机备份文件夹');
+    return false;
+  }
+  try {
+    const payload = structuredClone(state);
+    payload.exportedAt = getNowLocalISO();
+    payload.schemaVersion = SCHEMA_VERSION;
+    const periodTag = getTodayISO().slice(0, 7); // YYYY-MM monthly rolling snapshot
+    const rawRes = window.GhostAndroid.writeAutoBackupToFolder(JSON.stringify(payload, null, 2), periodTag);
+    const res = rawRes ? JSON.parse(rawRes) : { ok: false };
+    renderAndroidAutoBackupUI();
+    if (manual) {
+      showToast(res.ok ? `已自动备份到 ${cfg.folderName || '本机文件夹'} ✓` : `自动备份失败：${res.error || '请重新授权文件夹'}`);
+    }
+    return Boolean(res.ok);
+  } catch (e) {
+    if (manual) showToast('写入备份文件夹失败，请重新选择文件夹');
+    return false;
+  }
+}
+
+function scheduleSilentAndroidAutoBackup(forceCheck = false) {
+  if (isDemoMode || !isAndroidBridgeAvailable()) return;
+  if (typeof window.GhostAndroid.writeAutoBackupToFolder !== 'function') return;
+  if (silentAutoBackupTimer) clearTimeout(silentAutoBackupTimer);
+  silentAutoBackupTimer = setTimeout(() => {
+    silentAutoBackupTimer = null;
+    if (isDemoMode) return;
+    const cfg = getAndroidAutoBackupConfig();
+    if (!cfg.supported || !cfg.configured) return;
+    const elapsedMs = Date.now() - (cfg.lastBackupAtMs || 0);
+    // Write silently at least every 12 hours when actively used (or immediately if never written yet)
+    if (forceCheck || cfg.lastBackupAtMs <= 0 || elapsedMs >= 12 * 3600 * 1000) {
+      runAndroidAutoBackup(false);
+    }
+  }, 1800);
+}
+
+window.__ghostOnAutoBackupFolderPicked = function (ok) {
+  renderAndroidAutoBackupUI();
+  if (ok) {
+    runAndroidAutoBackup(true);
+  } else {
+    showToast('备份文件夹授权未完成，请重试');
+  }
+};
 
 // Exposed hook called by Android MainActivity when new payment notification arrives or app resumes
 window.__ghostOnAndroidCaptured = function (silentWhenEmpty = true) {
@@ -7357,6 +7487,15 @@ function bindStaticDOMEvents() {
   });
   on('addAccountBtn', 'click', addAccountFromSettings);
   on('addFixedBtn', 'click', addFixedFromSettings);
+  on('pickAutoBackupFolderBtn', 'click', () => {
+    try { window.GhostAndroid?.pickAutoBackupFolder?.(); } catch (e) {}
+  });
+  on('runAutoBackupNowBtn', 'click', () => runAndroidAutoBackup(true));
+  on('clearAutoBackupFolderBtn', 'click', () => {
+    try { window.GhostAndroid?.clearAutoBackupFolder?.(); } catch (e) {}
+    renderAndroidAutoBackupUI();
+    showToast('已取消绑定自动备份文件夹（已备份的文件仍安全留在手机里）');
+  });
   on('exportBackupBtn', 'click', exportBackupJSON);
   on('exportEncryptedBackupBtn', 'click', exportEncryptedBackupJSON);
   on('importBackupTriggerBtn', 'click', () => document.getElementById('backupImportInput')?.click());
@@ -7376,10 +7515,10 @@ function bindStaticDOMEvents() {
     }
   });
 
-  // Sync Android auto-capture queue whenever returning to foreground
+  // Sync Android auto-capture queue silently whenever returning to foreground
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && isAndroidBridgeAvailable()) {
-      syncAndroidCaptureQueue(false);
+      syncAndroidCaptureQueue(true);
     }
   });
 }
@@ -7416,5 +7555,6 @@ bindStaticDOMEvents();
 renderAll();
 initServiceWorker();
 if (isAndroidBridgeAvailable()) {
-  setTimeout(() => syncAndroidCaptureQueue(false), 350);
+  setTimeout(() => syncAndroidCaptureQueue(true), 350);
+  setTimeout(() => scheduleSilentAndroidAutoBackup(false), 2500);
 }

@@ -69,6 +69,9 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+@media (prefers-color-scheme: dark) {
+  html, body { background-color: #15141B; }
+}
 
 button, input, select {
   font-family: inherit;

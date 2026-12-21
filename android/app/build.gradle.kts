@@ -11,27 +11,28 @@ android {
         applicationId = "com.samuiyoru.ghostledger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "9.2.2"
+        versionCode = 13
+        versionName = "9.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
-        // Stable deterministic release signing from env (CI/local keystore) with fallback to debug signing
+        // Stable deterministic release signing from env (CI/local keystore)
         create("release") {
             val ksPath = System.getenv("GHOST_KEYSTORE_PATH")
             if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {
                 storeFile = file(ksPath)
-                storePassword = System.getenv("GHOST_KEYSTORE_PASS") ?: "ghostledger"
+                storePassword = System.getenv("GHOST_KEYSTORE_PASS") ?: ""
                 keyAlias = System.getenv("GHOST_KEY_ALIAS") ?: "ghostledger"
-                keyPassword = System.getenv("GHOST_KEY_PASS") ?: "ghostledger"
+                keyPassword = System.getenv("GHOST_KEY_PASS") ?: ""
             }
         }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             val ksPath = System.getenv("GHOST_KEYSTORE_PATH")
             signingConfig = if (!ksPath.isNullOrBlank() && file(ksPath).exists()) {

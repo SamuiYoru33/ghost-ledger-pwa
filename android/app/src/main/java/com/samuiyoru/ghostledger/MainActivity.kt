@@ -8,12 +8,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.webkit.JavascriptInterface
@@ -106,6 +108,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val autoBackupFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            try {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                contentResolver.takePersistableUriPermission(treeUri, flags)
+                val label = formatTreeFolderLabel(treeUri)
+                CaptureQueueStore.setAutoBackupFolder(applicationContext, treeUri.toString(), label)
+                webView.post {
+                    webView.evaluateJavascript(
+                        "if (window.__ghostOnAutoBackupFolderPicked) { window.__ghostOnAutoBackupFolderPicked(true); }",
+                        null
+                    )
+                }
+            } catch (_: Exception) {
+                webView.post {
+                    webView.evaluateJavascript(
+                        "if (window.__ghostOnAutoBackupFolderPicked) { window.__ghostOnAutoBackupFolderPicked(false); }",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
     private val captureReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             notifyWebQueueUpdated(silentWhenEmpty = true)
@@ -117,7 +145,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        applySystemBarsTheme(false)
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDark = CaptureQueueStore.getLastThemeDark(applicationContext) ?: systemDark
+        applySystemBarsTheme(initialDark)
+
         EveningReminderReceiver.ensureChannels(applicationContext)
         if (CaptureQueueStore.isEveningReminderEnabled(applicationContext)) {
             EveningReminderReceiver.scheduleEveningReminder(
@@ -128,6 +160,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView = WebView(this)
+        webView.setBackgroundColor(if (initialDark) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5"))
         setContentView(webView)
 
         ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
@@ -267,9 +300,106 @@ class MainActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         window.navigationBarColor = bgColor
         window.decorView.setBackgroundColor(bgColor)
+        if (::webView.isInitialized) {
+            webView.setBackgroundColor(bgColor)
+        }
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
+    }
+
+    private fun hasPersistedAutoBackupPermission(uriStr: String): Boolean {
+        if (uriStr.isBlank()) return false
+        return try {
+            val target = Uri.parse(uriStr)
+            contentResolver.persistedUriPermissions.any { perm ->
+                perm.uri == target && perm.isWritePermission
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun formatTreeFolderLabel(treeUri: Uri): String {
+        val raw = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (_: Exception) {
+            treeUri.lastPathSegment ?: "已选文件夹"
+        }
+        val cleaned = raw.substringAfter("primary:", raw).trim('/').ifBlank { "手机内部存储" }
+        return cleaned.take(64)
+    }
+
+    private fun writeTextToTreeFolder(treeUri: Uri, fileName: String, content: String): Boolean {
+        val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        var existingDocUri: Uri? = null
+        contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            ),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val docId = cursor.getString(0) ?: continue
+                val name = cursor.getString(1) ?: continue
+                if (name == fileName) {
+                    existingDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                    break
+                }
+            }
+        }
+        val targetUri = existingDocUri ?: run {
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+            DocumentsContract.createDocument(contentResolver, parentDocUri, "application/json", fileName)
+        } ?: return false
+
+        contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
+            out.write(content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        } ?: return false
+        return true
+    }
+
+    private fun performAutoBackupToFolder(content: String, periodTag: String): String {
+        val uriStr = CaptureQueueStore.getAutoBackupTreeUri(applicationContext)
+        if (uriStr.isBlank() || !hasPersistedAutoBackupPermission(uriStr)) {
+            return JSONObject().apply {
+                put("ok", false)
+                put("error", "未授权自动备份文件夹")
+            }.toString()
+        }
+        return try {
+            val treeUri = Uri.parse(uriStr)
+            val latestName = "ghost-ledger-auto-latest.json"
+            val okLatest = writeTextToTreeFolder(treeUri, latestName, content)
+            val safeTag = periodTag.replace(Regex("[^0-9A-Za-z_-]"), "").take(16)
+            if (okLatest && safeTag.isNotEmpty()) {
+                try {
+                    writeTextToTreeFolder(treeUri, "ghost-ledger-auto-$safeTag.json", content)
+                } catch (_: Exception) {
+                }
+            }
+            val nowMs = System.currentTimeMillis()
+            if (okLatest) {
+                CaptureQueueStore.recordAutoBackupSuccess(applicationContext, latestName, nowMs)
+            }
+            JSONObject().apply {
+                put("ok", okLatest)
+                put("fileName", latestName)
+                put("updatedAtMs", nowMs)
+                if (!okLatest) put("error", "写入文件夹失败，请重新选择备份文件夹")
+            }.toString()
+        } catch (e: Exception) {
+            JSONObject().apply {
+                put("ok", false)
+                put("error", e.message?.take(80) ?: "写入失败")
+            }.toString()
+        }
     }
 
     private fun requestServiceRebind(forceToggle: Boolean = false): Boolean {
@@ -396,6 +526,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setStatusBarTheme(dark: Boolean) {
+            CaptureQueueStore.setLastThemeDark(applicationContext, dark)
             runOnUiThread {
                 applySystemBarsTheme(dark)
             }
@@ -455,6 +586,43 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickAutoBackupFolder(): Boolean {
+            runOnUiThread {
+                try {
+                    autoBackupFolderLauncher.launch(null)
+                } catch (_: Exception) {
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
+        fun getAutoBackupConfigJson(): String {
+            val uriStr = CaptureQueueStore.getAutoBackupTreeUri(applicationContext)
+            val valid = hasPersistedAutoBackupPermission(uriStr)
+            return CaptureQueueStore.getAutoBackupConfigJson(applicationContext, valid)
+        }
+
+        @JavascriptInterface
+        fun writeAutoBackupToFolder(content: String, periodTag: String): String {
+            return performAutoBackupToFolder(content, periodTag)
+        }
+
+        @JavascriptInterface
+        fun clearAutoBackupFolder(): Boolean {
+            val uriStr = CaptureQueueStore.getAutoBackupTreeUri(applicationContext)
+            if (uriStr.isNotBlank()) {
+                try {
+                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    contentResolver.releasePersistableUriPermission(Uri.parse(uriStr), flags)
+                } catch (_: Exception) {
+                }
+            }
+            CaptureQueueStore.clearAutoBackupFolder(applicationContext)
+            return true
+        }
+
+        @JavascriptInterface
         fun getBundledPersonalPresetJson(): String {
             return try {
                 assets.open("personal_preset.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -464,6 +632,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.2.2-android"
+        fun getAppVersion(): String = "v9.3-android"
     }
 }

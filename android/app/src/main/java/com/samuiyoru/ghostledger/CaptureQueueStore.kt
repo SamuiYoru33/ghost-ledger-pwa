@@ -17,6 +17,11 @@ object CaptureQueueStore {
     private const val KEY_EVENING_ENABLED = "evening_reminder_enabled"
     private const val KEY_EVENING_HOUR = "evening_reminder_hour"
     private const val KEY_UNCLAIMED_COUNT = "unclaimed_count"
+    private const val KEY_AUTO_BACKUP_URI = "auto_backup_tree_uri"
+    private const val KEY_AUTO_BACKUP_NAME = "auto_backup_folder_name"
+    private const val KEY_AUTO_BACKUP_LAST_AT = "auto_backup_last_at_ms"
+    private const val KEY_AUTO_BACKUP_LAST_FILE = "auto_backup_last_file"
+    private const val KEY_LAST_THEME_DARK = "last_theme_dark_state"
     private const val MAX_QUEUE_SIZE = 200
     private const val MAX_RECENT_KEYS = 300
     private const val MAX_DIAG_ENTRIES = 25
@@ -198,6 +203,77 @@ object CaptureQueueStore {
                 .putInt(KEY_TOTAL_SEEN, 0)
                 .putInt(KEY_RAW_CALLBACKS, 0)
                 .apply()
+        }
+    }
+
+    fun setAutoBackupFolder(context: Context, uriString: String, folderName: String) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_AUTO_BACKUP_URI, uriString)
+                .putString(KEY_AUTO_BACKUP_NAME, folderName.take(80))
+                .apply()
+        }
+    }
+
+    fun clearAutoBackupFolder(context: Context) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .remove(KEY_AUTO_BACKUP_URI)
+                .remove(KEY_AUTO_BACKUP_NAME)
+                .remove(KEY_AUTO_BACKUP_LAST_AT)
+                .remove(KEY_AUTO_BACKUP_LAST_FILE)
+                .apply()
+        }
+    }
+
+    fun getAutoBackupTreeUri(context: Context): String {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return prefs.getString(KEY_AUTO_BACKUP_URI, "") ?: ""
+        }
+    }
+
+    fun recordAutoBackupSuccess(context: Context, fileName: String, tsMs: Long) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_AUTO_BACKUP_LAST_FILE, fileName.take(80))
+                .putLong(KEY_AUTO_BACKUP_LAST_AT, tsMs)
+                .apply()
+        }
+    }
+
+    fun getAutoBackupConfigJson(context: Context, hasValidPermission: Boolean): String {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val uriStr = prefs.getString(KEY_AUTO_BACKUP_URI, "") ?: ""
+            val configured = uriStr.isNotBlank() && hasValidPermission
+            return JSONObject().apply {
+                put("configured", configured)
+                put("folderName", if (configured) (prefs.getString(KEY_AUTO_BACKUP_NAME, "") ?: "") else "")
+                put("lastBackupAtMs", if (configured) prefs.getLong(KEY_AUTO_BACKUP_LAST_AT, 0L) else 0L)
+                put("lastFileName", if (configured) (prefs.getString(KEY_AUTO_BACKUP_LAST_FILE, "") ?: "") else "")
+            }.toString()
+        }
+    }
+
+    fun setLastThemeDark(context: Context, dark: Boolean) {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            prefs.edit().putInt(KEY_LAST_THEME_DARK, if (dark) 1 else 0).apply()
+        }
+    }
+
+    fun getLastThemeDark(context: Context): Boolean? {
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            return when (prefs.getInt(KEY_LAST_THEME_DARK, -1)) {
+                1 -> true
+                0 -> false
+                else -> null
+            }
         }
     }
 

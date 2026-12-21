@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Local-only notifications for optional 21:00 evening claim reminder & 5-second self-test -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Restore local evening reminder alarm after reboot or APK upgrade -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:allowBackup="false"
@@ -41,5 +43,15 @@
         <receiver
             android:name=".EveningReminderReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".BootRescheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
