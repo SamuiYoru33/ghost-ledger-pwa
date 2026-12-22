@@ -666,6 +666,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.3.1-android"
+        fun getAppVersion(): String = "v9.4-android"
     }
 }

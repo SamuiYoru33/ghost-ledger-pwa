@@ -763,7 +763,6 @@ function startWithDemoData() {
   pendingDustReasonTxId = null;
   updateDemoBanner();
   renderAll();
-  showToast('已进入隔离示例模式（真账完好保留）', '退出示例', () => exitDemoMode());
 }
 
 function exitDemoMode() {
@@ -1140,7 +1139,10 @@ function showGhostBubble(text) {
   b.textContent = text;
   b.classList.add('show');
   clearTimeout(bubbleTimer);
-  bubbleTimer = setTimeout(() => b.classList.remove('show'), 3600);
+  bubbleTimer = setTimeout(() => {
+    bubbleTimer = null;
+    if (currentTab === 'home') renderHome();
+  }, 3600);
 }
 
 function triggerGhostMotion() {
@@ -2348,10 +2350,11 @@ function handleQuickSubmit() {
     draftCategoryOverride = null;
     draftAmountOverrideCents = null;
     document.getElementById('quickPreview').classList.add('hidden');
+    if (typeof closeQuickEntrySheet === 'function') closeQuickEntrySheet();
 
     renderAll();
     triggerGhostMotion();
-    showGhostBubble(`一口气帮你记好了 ${records.length} 笔 ✨`);
+    showGhostBubble(`一口气记好了 ${records.length} 笔`);
     showToast(
       `已连记 ${records.length} 笔 · 共 ${formatMoney(res.totalCents)}`,
       '全部撤销',
@@ -2417,13 +2420,14 @@ function handleQuickSubmit() {
   draftCategoryOverride = null;
   draftAmountOverrideCents = null;
   document.getElementById('quickPreview').classList.add('hidden');
+  if (typeof closeQuickEntrySheet === 'function') closeQuickEntrySheet();
 
   renderAll();
   triggerGhostMotion();
   if (p.kind === 'transfer') {
-    showGhostBubble('内部转账已更新两边余额 ⇄');
+    showGhostBubble('内部转账已更新两边余额');
   } else if (p.feeling === 'try') {
-    showGhostBubble('记好啦，7 天后轻轻问你值不值 ✨');
+    showGhostBubble('记好啦，7 天后再来问你值不值');
   } else {
     showGhostBubble(`已记入 ${getAccLabel(p.account)}`);
   }
@@ -4978,6 +4982,186 @@ function openEditTxModal(txId) {
   ]);
 }
 
+// ==================== BUILT-IN ZERO-CDN THIN-LINE SVG ICON SYSTEM (v9.4) ====================
+const CAT_VISUAL_STYLES = {
+  '餐饮美食': { bg: 'var(--accent-sage-soft)',     fg: 'var(--accent-sage)',     icon: 'food' },
+  '咖啡茶饮': { bg: 'var(--accent-warm-soft)',     fg: 'var(--accent-warm)',     icon: 'coffee' },
+  '交通出行': { bg: 'var(--accent-lavender-soft)', fg: 'var(--accent-lavender)', icon: 'transit' },
+  '超市便利': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'basket' },
+  '网购服饰': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'bag' },
+  '休闲娱乐': { bg: 'var(--accent-lavender-soft)', fg: 'var(--accent-lavender)', icon: 'sparkle' },
+  '社交人情': { bg: 'var(--accent-warm-soft)',     fg: 'var(--accent-warm)',     icon: 'heart' },
+  '医疗健康': { bg: 'var(--accent-sage-soft)',     fg: 'var(--accent-sage)',     icon: 'health' },
+  '居家通讯': { bg: 'var(--bg-subtle)',            fg: 'var(--text-sub)',        icon: 'home' },
+  '借贷分期': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'card' },
+  '其他':     { bg: 'var(--bg-subtle)',            fg: 'var(--text-sub)',        icon: 'tag' },
+  'transfer': { bg: 'var(--bg-subtle)',            fg: 'var(--accent-lavender)', icon: 'transfer' }
+};
+
+function createThinSvgIcon(iconName, size = 18) {
+  const svg = svgEl('svg', {
+    viewBox: '0 0 24 24',
+    width: String(size),
+    height: String(size),
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '1.8',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round'
+  });
+  switch (iconName) {
+    case 'food':
+      svg.append(
+        svgEl('path', { d: 'M7 3v7a2.5 2.5 0 0 0 5 0V3' }),
+        svgEl('line', { x1: '9.5', y1: '3', x2: '9.5', y2: '21' }),
+        svgEl('path', { d: 'M17 3v18' }),
+        svgEl('path', { d: 'M17 3c2 1 3 3.5 3 6.5S19 13 17 13' })
+      );
+      break;
+    case 'coffee':
+      svg.append(
+        svgEl('path', { d: 'M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9z' }),
+        svgEl('path', { d: 'M16 10h2a2 2 0 0 1 0 4h-2' }),
+        svgEl('path', { d: 'M8 5c0-1 .8-1.5.8-2.5' }),
+        svgEl('path', { d: 'M12 5c0-1 .8-1.5.8-2.5' })
+      );
+      break;
+    case 'transit':
+      svg.append(
+        svgEl('rect', { x: '6', y: '3', width: '12', height: '14', rx: '3' }),
+        svgEl('line', { x1: '6', y1: '11', x2: '18', y2: '11' }),
+        svgEl('circle', { cx: '9.5', cy: '14', r: '1', fill: 'currentColor' }),
+        svgEl('circle', { cx: '14.5', cy: '14', r: '1', fill: 'currentColor' }),
+        svgEl('line', { x1: '8', y1: '20', x2: '10', y2: '17' }),
+        svgEl('line', { x1: '16', y1: '20', x2: '14', y2: '17' })
+      );
+      break;
+    case 'basket':
+      svg.append(
+        svgEl('path', { d: 'M4 10h16l-1.5 9a2 2 0 0 1-2 1.7H7.5a2 2 0 0 1-2-1.7L4 10z' }),
+        svgEl('path', { d: 'M8 10l3-6' }),
+        svgEl('path', { d: 'M16 10l-3-6' })
+      );
+      break;
+    case 'bag':
+      svg.append(
+        svgEl('path', { d: 'M6 8h12l1 12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20L6 8z' }),
+        svgEl('path', { d: 'M9 8V6a3 3 0 0 1 6 0v2' })
+      );
+      break;
+    case 'sparkle':
+      svg.append(
+        svgEl('path', { d: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z' })
+      );
+      break;
+    case 'heart':
+      svg.append(
+        svgEl('path', { d: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z' })
+      );
+      break;
+    case 'health':
+      svg.append(
+        svgEl('rect', { x: '4', y: '4', width: '16', height: '16', rx: '4' }),
+        svgEl('line', { x1: '12', y1: '8', x2: '12', y2: '16' }),
+        svgEl('line', { x1: '8', y1: '12', x2: '16', y2: '12' })
+      );
+      break;
+    case 'home':
+      svg.append(
+        svgEl('path', { d: 'M4 10.5L12 4l8 6.5' }),
+        svgEl('path', { d: 'M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5' })
+      );
+      break;
+    case 'card':
+      svg.append(
+        svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2.5' }),
+        svgEl('line', { x1: '3', y1: '10', x2: '21', y2: '10' })
+      );
+      break;
+    case 'transfer':
+      svg.append(
+        svgEl('polyline', { points: '17 3 21 7 17 11' }),
+        svgEl('path', { d: 'M4 11V9a3 3 0 0 1 3-3h14' }),
+        svgEl('polyline', { points: '7 21 3 17 7 13' }),
+        svgEl('path', { d: 'M20 13v2a3 3 0 0 1-3 3H3' })
+      );
+      break;
+    case 'moon':
+      svg.append(svgEl('path', { d: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' }));
+      break;
+    case 'sun':
+      svg.append(
+        svgEl('circle', { cx: '12', cy: '12', r: '4.5' }),
+        svgEl('line', { x1: '12', y1: '2', x2: '12', y2: '4.5' }),
+        svgEl('line', { x1: '12', y1: '19.5', x2: '12', y2: '22' }),
+        svgEl('line', { x1: '4.2', y1: '4.2', x2: '6', y2: '6' }),
+        svgEl('line', { x1: '18', y1: '18', x2: '19.8', y2: '19.8' }),
+        svgEl('line', { x1: '2', y1: '12', x2: '4.5', y2: '12' }),
+        svgEl('line', { x1: '19.5', y1: '12', x2: '22', y2: '12' }),
+        svgEl('line', { x1: '4.2', y1: '19.8', x2: '6', y2: '18' }),
+        svgEl('line', { x1: '18', y1: '6', x2: '19.8', y2: '4.2' })
+      );
+      break;
+    default:
+      svg.append(
+        svgEl('path', { d: 'M4 11V5a1 1 0 0 1 1-1h6l8 8-7 7-8-8z' }),
+        svgEl('circle', { cx: '8.5', cy: '8.5', r: '1.2', fill: 'currentColor' })
+      );
+      break;
+  }
+  return svg;
+}
+
+function createCategoryIconCircle(catOrKind, iconSize = 18) {
+  const key = catOrKind === 'transfer' ? 'transfer' : normalizeCategory(catOrKind);
+  const spec = CAT_VISUAL_STYLES[key] || CAT_VISUAL_STYLES['其他'];
+  return el('span', {
+    className: 'cat-icon-circle',
+    style: `background-color:${spec.bg}; color:${spec.fg};`
+  }, createThinSvgIcon(spec.icon, iconSize));
+}
+
+function formatDayGroupLabel(isoDate) {
+  const today = getTodayISO();
+  if (isoDate === today) return '今天';
+  if (isoDate === shiftDaysISO(-1)) return '昨天';
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate || '更早';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()] || '';
+  return `${Number(m[2])}月${Number(m[3])}日 ${wk}`;
+}
+
+function renderHeroMoney(targetEl, cents) {
+  if (!targetEl) return;
+  const full = formatMoney(cents); // e.g. "¥686.00" or "-¥12.50"
+  const m = full.match(/^(-?¥)([^.]+)(\.\d{2})$/);
+  clearChildren(targetEl);
+  if (!m) {
+    targetEl.textContent = full;
+    return;
+  }
+  targetEl.append(
+    el('span', { className: 'hero-num-yen' }, m[1]),
+    el('span', null, m[2]),
+    el('span', { className: 'hero-num-dec' }, m[3])
+  );
+}
+
+function openQuickEntrySheet() {
+  const sheet = document.getElementById('floatingInputBar');
+  if (!sheet) return;
+  document.getElementById('toast')?.classList.remove('show', 'interactive');
+  sheet.classList.remove('hidden');
+  setTimeout(() => document.getElementById('quickInput')?.focus(), 60);
+}
+
+function closeQuickEntrySheet() {
+  const sheet = document.getElementById('floatingInputBar');
+  if (!sheet) return;
+  sheet.classList.add('hidden');
+}
+
 // ==================== RENDER ALL ====================
 function renderAll() {
   normalizeStateInPlace(state);
@@ -4987,7 +5171,11 @@ function renderAll() {
   document.documentElement.style.backgroundColor = bgColor;
   document.body.style.backgroundColor = bgColor;
   document.getElementById('app').setAttribute('data-theme', state.theme);
-  document.getElementById('themeIcon').textContent = state.theme === 'light' ? '☾' : '☀';
+  const themeIconEl = document.getElementById('themeIcon');
+  if (themeIconEl) {
+    clearChildren(themeIconEl);
+    themeIconEl.appendChild(createThinSvgIcon(state.theme === 'light' ? 'moon' : 'sun', 18));
+  }
   const metaTheme = document.getElementById('metaThemeColor');
   if (metaTheme) metaTheme.setAttribute('content', bgColor);
   try { window.GhostAndroid?.setStatusBarTheme?.(state.theme === 'dark'); } catch (e) {}
@@ -5021,7 +5209,8 @@ function switchTab(tab) {
   ['home', 'ledger', 'bills', 'report', 'settings'].forEach(t => {
     document.getElementById('tab-' + t)?.classList.toggle('hidden', t !== tab);
   });
-  document.getElementById('floatingInputBar')?.classList.toggle('hidden', tab !== 'home');
+  closeQuickEntrySheet();
+  document.getElementById('openQuickEntryFab')?.classList.toggle('hidden', tab !== 'home' && tab !== 'ledger');
   renderNav();
   if (tab === 'report') renderReports();
   if (tab === 'settings') renderSettings();
@@ -5031,22 +5220,69 @@ function switchTab(tab) {
 function renderNav() {
   document.querySelectorAll('.nav-pill[data-tab]').forEach(btn => {
     const on = btn.getAttribute('data-tab') === currentTab;
-    btn.style.backgroundColor = on ? 'var(--accent-lavender-soft)' : 'transparent';
-    btn.style.color = on ? 'var(--accent-lavender)' : 'var(--text-sub)';
+    btn.classList.toggle('active', on);
   });
+  document.getElementById('settingsNavBtn')?.classList.toggle('active', currentTab === 'settings');
   const hasPending = Boolean(stagingResult && stagingResult.uncertain && stagingResult.uncertain.some(u => !u.resolved));
   document.getElementById('navSyncDot')?.classList.toggle('hidden', !hasPending);
 }
 
 let returnGreetingShown = false;
 
+function buildTxRowNode(t, { compactDate = false } = {}) {
+  const cents = txCents(t);
+  const timePart = (t.date || '').length > 10 ? (t.date || '').slice(11, 16) : (t.date || '').slice(5, 10);
+  const stampPart = compactDate ? timePart : (t.date || '').slice(5);
+
+  if (t.kind === 'transfer') {
+    const fr = state.accounts.find(a => a.id === t.fromAccountId);
+    const to = state.accounts.find(a => a.id === t.toAccountId);
+    const shortRoute = `${fr ? fr.name : '转出'} → ${to ? to.name : '转入'}`;
+    return el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
+      createCategoryIconCircle('transfer', 17),
+      el('div', { style: 'min-width:0; flex:1;' },
+        el('div', { className: 'text-sm font-medium truncate' }, shortRoute),
+        el('div', { className: 'text-2xs text-muted truncate', style: 'margin-top:2px;' }, `${stampPart} · 内部互转，不计消费`)
+      ),
+      el('span', { className: 'tx-amount transfer tabular-nums' }, formatMoney(cents))
+    );
+  }
+
+  const acc = state.accounts.find(a => a.id === t.accountId);
+  const normFeel = normalizeFeeling(t.feeling);
+  const f = FEELINGS.find(x => x.id === normFeel) || FEELINGS[0];
+  const refundTag = t.refundedCents ? `（已退 ${formatMoney(t.refundedCents)}）` : '';
+  const subParts = [stampPart, acc ? getAccLabel(acc) : '默认'];
+  if (normFeel !== 'neutral') subParts.push(f.label);
+  else subParts.push(normalizeCategory(t.category));
+
+  const subChildren = [el('span', { className: 'truncate' }, subParts.filter(Boolean).join(' · '))];
+  if (t.needsClaim) {
+    subChildren.push(
+      el('span', {
+        style: 'padding:1px 6px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); font-weight:600; flex-shrink:0;'
+      }, '待认领')
+    );
+  }
+
+  return el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
+    createCategoryIconCircle(t.category, 17),
+    el('div', { style: 'min-width:0; flex:1;' },
+      el('div', { className: 'text-sm font-medium truncate' }, `${t.merchant}${refundTag}`),
+      el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:2px;' }, ...subChildren)
+    ),
+    el('span', { className: 'tx-amount tabular-nums' }, `-${formatMoney(cents)}`)
+  );
+}
+
 function renderHome() {
   const m = getMetrics();
   const { skin, badge } = resolveActiveGhostSkin();
   const ghostWrap = document.getElementById('homeGhostArt');
   clearChildren(ghostWrap);
-  ghostWrap.appendChild(createGhostSVGElement(skin, 134));
-  document.getElementById('ghostBadgeLabel').textContent = badge;
+  ghostWrap.appendChild(createGhostSVGElement(skin, 84));
+  const cleanBadge = String(badge || '换装').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim() || '换装';
+  document.getElementById('ghostBadgeLabel').textContent = cleanBadge;
 
   // Cycle Switcher Pills
   const activeCycleMode = state.cycleMode || 'month';
@@ -5054,39 +5290,39 @@ function renderHome() {
     btn.classList.toggle('active', btn.getAttribute('data-cycle') === activeCycleMode);
   });
 
-  // Hero: Current Cycle Spent (never fake inflated disposable!)
+  // Hero: Current Cycle Spent (medium weight integer + muted decimal!)
   const titleEl = document.getElementById('homeCycleTitle');
   if (titleEl) {
-    titleEl.textContent = m.cycle.title + (state.includeFixedInHero && m.unpaidFixedReserveCents > 0 ? '（含待付固定刚需）' : '');
+    titleEl.textContent = m.cycle.title + (state.includeFixedInHero && m.unpaidFixedReserveCents > 0 ? '（含固定刚需）' : '');
   }
-  document.getElementById('homeDisposable').textContent = formatMoney(m.heroSpentCents);
+  renderHeroMoney(document.getElementById('homeDisposable'), m.heroSpentCents);
 
   const rangeEl = document.getElementById('homeCycleRange');
   if (rangeEl) rangeEl.textContent = `${m.cycle.rangeLabel} · ${m.cycleCount} 笔`;
-  document.getElementById('homePaydayCountdown').textContent = m.isPaydayToday ? '🎉 今天是发薪日！' : `距发薪日 ${m.daysToPayday} 天`;
+  document.getElementById('homePaydayCountdown').textContent = m.isPaydayToday ? '今天是发薪日' : `距发薪 ${m.daysToPayday} 天`;
 
   const capMini = document.getElementById('homeCapMiniLabel');
   if (capMini) {
-    capMini.textContent = m.capCents > 0 ? `上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '设花销上限';
+    capMini.textContent = m.capCents > 0 ? `上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '设上限';
   }
 
-  // Fixed Bills Clarity Toggle Pill
+  // Fixed Bills Clarity Toggle Chip
   const fixedWrap = document.getElementById('homeFixedToggleWrap');
   const fixedBtn = document.getElementById('homeFixedToggleBtn');
   if (fixedWrap && fixedBtn) {
     if (state.fixedBills.length > 0) {
       fixedWrap.classList.remove('hidden');
       if (m.unpaidFixedReserveCents <= 0) {
-        fixedBtn.textContent = `固定刚需已入账 ✓（${formatMoney(m.fixedTotalCents, { trimZeroCents: true })}）`;
-        fixedBtn.style.borderColor = 'var(--accent-sage)';
+        fixedBtn.textContent = `固定刚需已入账 ✓`;
+        fixedBtn.style.backgroundColor = 'var(--accent-sage-soft)';
         fixedBtn.style.color = 'var(--accent-sage)';
       } else if (state.includeFixedInHero) {
-        fixedBtn.textContent = `已含固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 点此只看日常`;
-        fixedBtn.style.borderColor = 'var(--accent-lavender)';
+        fixedBtn.textContent = `已含固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 只看日常`;
+        fixedBtn.style.backgroundColor = 'var(--accent-lavender-soft)';
         fixedBtn.style.color = 'var(--accent-lavender)';
       } else {
-        fixedBtn.textContent = `另计固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 点此计入`;
-        fixedBtn.style.borderColor = 'var(--border-hairline)';
+        fixedBtn.textContent = `另计固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 计入`;
+        fixedBtn.style.backgroundColor = 'var(--bg-subtle)';
         fixedBtn.style.color = 'var(--text-sub)';
       }
     } else {
@@ -5117,28 +5353,32 @@ function renderHome() {
     }
   }
 
-  // Bill coverage / auto-capture hint
-  const covEl = document.getElementById('homeCoverageHint');
-  if (covEl) {
-    const importedDates = state.transactions.filter(t => t.source === 'import').map(t => (t.date || '').slice(0, 10)).filter(Boolean).sort();
-    const autoCount = state.transactions.filter(t => t.source === 'auto').length;
-    if (importedDates.length > 0) {
-      covEl.textContent = `最近导账单覆盖至 ${importedDates[importedDates.length - 1]}` + (autoCount > 0 ? ` · 自动抓账 ${autoCount} 笔` : '');
-    } else if (autoCount > 0) {
-      covEl.textContent = `已自动记下 ${autoCount} 笔 · 每天睡前 5 秒认领，每周可导账单兜底`;
-    } else if (state.transactions.length > 0) {
-      covEl.textContent = '漏记几天没关系，每周顺手导一次账单自动补齐';
-    } else {
-      covEl.textContent = '';
+  // Contextual Living Ghost Speech Bubble (quietly alive when not poked!)
+  const bubbleEl = document.getElementById('ghostBubble');
+  if (bubbleEl && !bubbleTimer) {
+    const unclaimedCnt = state.transactions.filter(t => t.kind === 'expense' && t.needsClaim && !t.isSelfTest).length;
+    let ambientLine = '今天也辛苦啦';
+    if (unclaimedCnt > 0) {
+      ambientLine = `抓到 ${unclaimedCnt} 笔等你认领`;
+    } else if (m.isPaydayToday) {
+      ambientLine = '发薪日快乐，犒劳一下';
+    } else if (m.todaySpentCents === 0) {
+      ambientLine = '今天还没花钱，很稳哦';
+    } else if (m.capCents > 0 && m.heroSpentCents > m.capCents) {
+      ambientLine = '最近有点放飞，缓两天';
+    } else if (m.capCents > 0 && m.dailySafeCents > 0 && m.todaySpentCents <= m.dailySafeCents) {
+      ambientLine = '今天花得少哦';
     }
+    bubbleEl.textContent = ambientLine;
+    bubbleEl.classList.add('show');
   }
 
-  document.getElementById('quickInput').placeholder = '记一笔，如 地铁6 午饭28';
+  document.getElementById('quickInput').placeholder = '如 地铁6 午饭28 奶茶18';
 
   // Smart 1-Tap Claim Card for blind auto-captured notifications
   renderHomeClaimCard();
 
-  // Module 1: Today's Spend (don't scream red overspend when paying monthly rent/fixed bills!)
+  // Today's Spend + Today/Recent Native List
   const todayISO = getTodayISO();
   const todayFixedOutCents = state.transactions
     .filter(t => t.kind === 'expense' && (t.date || '').startsWith(todayISO) && (/房租|房贷|物业|水电|燃气/.test(t.merchant || '') || txCents(t) >= 200000 && t.feeling === 'essential'))
@@ -5152,14 +5392,14 @@ function renderHome() {
     bar.style.width = m.capCents > 0 && m.dailySafeCents > 0 ? Math.max(12, Math.min(100, (todayDailyCents / m.dailySafeCents) * 100)) + '%' : '36%';
     bar.style.backgroundColor = 'var(--accent-sage)';
     document.getElementById('todayStatusHint').textContent = todayDailyCents > 0
-      ? `含大额固定支出 · 日常 ${formatMoney(todayDailyCents)}`
-      : '含大额固定刚需支出';
+      ? `含固定大额 · 日常 ${formatMoney(todayDailyCents)}`
+      : '含固定刚需支出';
   } else if (m.capCents > 0 && m.dailySafeCents > 0) {
     const pct = Math.min(100, (m.todaySpentCents / m.dailySafeCents) * 100);
     bar.style.width = Math.max(4, pct) + '%';
     bar.style.backgroundColor = m.todaySpentCents > m.dailySafeCents ? 'var(--accent-warm)' : 'var(--accent-sage)';
     document.getElementById('todayStatusHint').textContent = m.todaySpentCents > m.dailySafeCents
-      ? `今日偏高（参考 ${formatMoney(m.dailySafeCents, { trimZeroCents: true })}/天）`
+      ? `今日偏高 · 参考 ${formatMoney(m.dailySafeCents, { trimZeroCents: true })}/天`
       : `参考 ${formatMoney(m.dailySafeCents, { trimZeroCents: true })}/天`;
   } else {
     bar.style.width = m.todaySpentCents > 0 ? '36%' : '4%';
@@ -5167,41 +5407,20 @@ function renderHome() {
     document.getElementById('todayStatusHint').textContent = m.todaySpentCents > 0 ? '今天已记清' : '今天还没花钱';
   }
 
-  // Latest Entry
-  const latest = state.transactions[0];
+  // Render Today's Entries (or Latest 3 Entries if none today)
   const latestBox = document.getElementById('latestTxBox');
   clearChildren(latestBox);
-  if (latest) {
-    if (latest.kind === 'transfer') {
-      latestBox.appendChild(
-        el('div', { className: 'row-between text-sm font-medium' },
-          el('span', { className: 'truncate' }, `⇄ ${latest.merchant}`),
-          el('span', { className: 'tabular-nums' }, formatMoney(txCents(latest)))
-        )
-      );
-      latestBox.appendChild(el('div', { className: 'text-2xs text-muted' }, `${latest.source === 'auto' ? '⚡自动识别 · ' : ''}内部互转 · 不计消费`));
-    } else {
-      const acc = state.accounts.find(a => a.id === latest.accountId);
-      const normFeel = normalizeFeeling(latest.feeling);
-      const f = FEELINGS.find(x => x.id === normFeel) || FEELINGS[0];
-      latestBox.appendChild(
-        el('div', { className: 'row-between text-sm font-medium' },
-          el('span', { className: 'truncate' }, latest.merchant),
-          el('span', { className: 'tabular-nums' }, `-${formatMoney(txCents(latest))}`)
-        )
-      );
-      latestBox.appendChild(
-        el('div', { className: 'text-2xs text-muted' },
-          `${latest.source === 'auto' ? '⚡' : ''}${getAccLabel(acc)}`,
-          normFeel !== 'neutral' ? el('span', { style: `color:${f.color}; margin-left:5px;` }, `· ${f.label}`) : null
-        )
-      );
-    }
+  const todayTxs = state.transactions.filter(t => (t.date || '').startsWith(todayISO));
+  const displayTxs = todayTxs.length > 0 ? todayTxs.slice(0, 4) : state.transactions.slice(0, 3);
+  if (displayTxs.length > 0) {
+    displayTxs.forEach(t => {
+      latestBox.appendChild(buildTxRowNode(t, { compactDate: todayTxs.length > 0 }));
+    });
   } else {
-    latestBox.appendChild(el('div', { className: 'text-xs text-muted' }, '还没有记录，下方说一句或去账单箱导入吧'));
+    latestBox.appendChild(el('div', { className: 'text-xs text-muted', style: 'padding:14px 0; text-align:center;' }, '还没有记录，点下方「+ 记一笔」或去账单箱导入'));
   }
 
-  // Module 2: Home Single-Card 7-Day Reflection (surfaces 1 eligible item gently on Home!)
+  // Module 2: Home Single-Card 7-Day Reflection
   renderHomeReflectionCard();
 
   // Module 3: Upcoming Due Reminder
@@ -5230,14 +5449,14 @@ function renderHome() {
     const latestDay = (state.transactions[0]?.date || '').slice(0, 10);
     if (latestDay && diffCalendarDays(latestDay, getTodayISO()) >= 3) {
       returnGreetingShown = true;
-      setTimeout(() => showGhostBubble('这几天忙坏了吧，没记也没关系，有空丢份账单进来就行'), 450);
+      setTimeout(() => showGhostBubble('忙坏了吧，没记也没关系'), 450);
     }
   }
 
   renderAndroidCaptureUI();
 }
 
-// ==================== LEDGER, SEARCH, PAGINATION & UNDOABLE DELETE ====================
+// ==================== LEDGER, DATE-GROUPED CARDS, SEARCH & PAGINATION ====================
 function renderLedger() {
   const m = getMetrics();
   const totalAccCount = m.liquidAccounts.length + m.creditAccounts.length;
@@ -5333,10 +5552,10 @@ function renderLedger() {
         type: 'button',
         className: 'pill-btn',
         style: {
-          padding: '5px 12px',
-          backgroundColor: on ? 'var(--accent-lavender-soft)' : 'transparent',
-          borderColor: on ? 'var(--accent-lavender)' : 'var(--border-hairline)',
-          color: on ? 'var(--accent-lavender)' : 'var(--text-sub)'
+          padding: '5px 13px',
+          backgroundColor: on ? 'var(--btn-primary-bg)' : 'var(--bg-card)',
+          color: on ? '#FFFFFF' : 'var(--text-sub)',
+          boxShadow: on ? 'none' : 'var(--shadow-card)'
         },
         onClick: () => { ledgerFilter = f.id; ledgerPageLimit = 120; renderLedger(); }
       }, f.label)
@@ -5372,53 +5591,43 @@ function renderLedger() {
 
   const shown = list.slice(0, ledgerPageLimit);
   if (shown.length === 0) {
-    wrap.appendChild(el('div', { className: 'text-xs text-muted', style: 'text-align:center; padding:28px 0;' }, q || ledgerMonthFilter ? '没有匹配的记录' : '还没有记账记录'));
+    wrap.appendChild(
+      el('div', { className: 'card text-xs text-muted', style: 'text-align:center; padding:32px 16px;' },
+        q || ledgerMonthFilter ? '没有匹配的记录' : '还没有记账记录'
+      )
+    );
   } else {
+    // Group chronologically by day (今天 / 昨天 / 12月13日 周日)
+    const dayGroups = [];
+    const dayMap = new Map();
     shown.forEach(t => {
-      const cents = txCents(t);
-      if (t.kind === 'transfer') {
-        const fr = state.accounts.find(a => a.id === t.fromAccountId);
-        const to = state.accounts.find(a => a.id === t.toAccountId);
-        const shortRoute = `${fr ? fr.name : '转出'} → ${to ? to.name : '转入'}`;
-        wrap.appendChild(
-          el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
-            el('div', { style: 'min-width:0; flex:1;' },
-              el('div', { className: 'text-sm font-medium truncate' }, `⇄ ${shortRoute}`),
-              el('div', { className: 'text-2xs text-muted', style: 'margin-top:2px;' }, `${(t.date || '').slice(5)} · 本人互转，不计消费`)
-            ),
-            el('div', { className: 'row-center', style: 'flex-shrink:0; gap:6px;' },
-              el('span', { className: 'text-sm font-semibold tabular-nums text-sub' }, formatMoney(cents)),
-              el('span', { className: 'text-xs text-muted' }, '›')
-            )
-          )
-        );
-      } else {
-        const acc = state.accounts.find(a => a.id === t.accountId);
-        const f = FEELINGS.find(x => x.id === t.feeling) || FEELINGS[0];
-        const refundTag = t.refundedCents ? `（已退 ${formatMoney(t.refundedCents)}）` : '';
-        const metaRow = [
-          el('span', null, `${(t.date || '').slice(5)} · ${acc ? acc.name : '默认'}`),
-          el('span', { style: 'padding:1px 6px; border-radius:6px; background-color:var(--bg-subtle); color:var(--text-sub);' }, normalizeCategory(t.category))
-        ];
-        if (t.needsClaim) {
-          metaRow.push(el('span', { style: 'padding:1px 7px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); font-weight:600;' }, '待认领'));
-        }
-        if (f.id !== 'neutral') {
-          metaRow.push(el('span', { style: `padding:1px 7px; border-radius:999px; background-color:${f.bg}; color:${f.color}; font-weight:500;` }, f.label));
-        }
-        wrap.appendChild(
-          el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
-            el('div', { style: 'min-width:0; flex:1;' },
-              el('div', { className: 'text-sm font-medium truncate' }, `${t.source === 'auto' ? '⚡ ' : ''}${t.merchant}${refundTag}`),
-              el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:3px; flex-wrap:wrap;' }, ...metaRow)
-            ),
-            el('div', { className: 'row-center', style: 'flex-shrink:0; gap:6px;' },
-              el('span', { className: 'text-sm font-semibold tabular-nums', style: 'text-align:right;' }, `-${formatMoney(cents)}`),
-              el('span', { className: 'text-xs text-muted' }, '›')
-            )
-          )
-        );
+      const dayKey = (t.date || '').slice(0, 10) || 'unknown';
+      if (!dayMap.has(dayKey)) {
+        const g = { dayKey, items: [], spendCents: 0 };
+        dayMap.set(dayKey, g);
+        dayGroups.push(g);
       }
+      const g = dayMap.get(dayKey);
+      g.items.push(t);
+      if (t.kind === 'expense') g.spendCents += txCents(t);
+    });
+
+    dayGroups.forEach(g => {
+      const summaryTxt = g.spendCents > 0
+        ? `共 ${g.items.length} 笔 · 支出 ${formatMoney(g.spendCents)}`
+        : `共 ${g.items.length} 笔`;
+      const dayCard = el('div', { className: 'card divider-list', style: 'padding:4px 16px;' });
+      g.items.forEach(t => dayCard.appendChild(buildTxRowNode(t, { compactDate: true })));
+
+      wrap.appendChild(
+        el('div', { className: 'stack-sm' },
+          el('div', { className: 'section-label-row' },
+            el('span', { className: 'text-xs font-semibold text-sub' }, formatDayGroupLabel(g.dayKey)),
+            el('span', { className: 'text-2xs text-muted tabular-nums' }, summaryTxt)
+          ),
+          dayCard
+        )
+      );
     });
   }
 
@@ -5682,7 +5891,7 @@ function buildReflectionPromptNode(pendingRef, todayISO, isHomeCompact = false) 
   return el('div', { className: isHomeCompact ? 'stack-sm text-xs' : 'subtle-row stack-sm text-xs' },
     isHomeCompact
       ? el('div', { className: 'row-between' },
-          el('span', { className: 'text-2xs font-semibold', style: 'color:var(--accent-lavender);' }, `👻 7 天后轻轻问一句`),
+          el('span', { className: 'text-2xs font-semibold', style: 'color:var(--accent-lavender);' }, `7 天后轻轻问一句`),
           el('button', {
             type: 'button',
             className: 'text-2xs text-muted',
@@ -5853,8 +6062,8 @@ function renderHomeClaimCard() {
   // Header row
   card.appendChild(
     el('div', { className: 'row-between', style: 'gap:8px;' },
-      el('div', { className: 'row-center text-xs font-semibold', style: 'gap:5px; color:var(--accent-lavender);' },
-        el('span', null, tx.isSelfTest ? '🧪 收到一条测试通知' : `⚡ 抓到 ${pendingList.length} 笔消费，点一下标分类`)
+      el('div', { className: 'row-center text-sm font-semibold', style: 'gap:6px; color:var(--accent-lavender);' },
+        el('span', null, tx.isSelfTest ? '收到一条测试通知' : `抓到 ${pendingList.length} 笔消费，点一下标分类`)
       ),
       tx.isSelfTest
         ? el('button', {
@@ -5867,7 +6076,7 @@ function renderHomeClaimCard() {
                 showToast('测试记录已清除 ✓');
               }
             }
-          }, '删除测试记录')
+          }, '删除测试')
         : el('button', {
             type: 'button',
             className: 'text-2xs text-muted',
@@ -5881,8 +6090,8 @@ function renderHomeClaimCard() {
   const stamp = (tx.date || '').slice(5);
   card.appendChild(
     el('div', { className: 'row-between text-xs', style: 'padding:2px 0;' },
-      el('span', { className: 'text-sub truncate' }, `${stamp} · ${acc ? getAccLabel(acc) : tx.merchant}`),
-      el('span', { className: 'text-sm font-semibold tabular-nums', style: 'flex-shrink:0;' }, formatMoney(cents))
+      el('span', { className: 'text-muted truncate' }, `${stamp} · ${acc ? getAccLabel(acc) : tx.merchant}`),
+      el('span', { className: 'text-sm font-medium tabular-nums', style: 'flex-shrink:0;' }, formatMoney(cents))
     )
   );
 
@@ -5892,25 +6101,27 @@ function renderHomeClaimCard() {
       el('button', {
         type: 'button',
         className: 'btn-sage btn-tactile',
-        style: 'width:100%; justify-content:space-between; padding:9px 13px; font-size:12px;',
+        style: 'width:100%; justify-content:space-between; padding:9px 14px; font-size:12px;',
         onClick: () => applyClaimToTransaction(tx.id, smartGuess.merchant, smartGuess.category, smartGuess.feeling, true)
       },
-        el('span', null, `✨ 猜是：${smartGuess.merchant}（${smartGuess.category}）`),
+        el('span', null, `猜是：${smartGuess.merchant}（${smartGuess.category}）`),
         el('span', { style: 'opacity:0.9;' }, '确认 ✓')
       )
     );
   }
 
-  // 1-tap category pills
-  const pillGrid = el('div', { className: 'row-wrap', style: 'gap:6px;' });
+  // 1-tap circular pastel category buttons (unified thin-line SVGs)
+  const pillGrid = el('div', { className: 'claim-cat-grid' });
   QUICK_CLAIM_PRESETS.forEach(p => {
     pillGrid.appendChild(
       el('button', {
         type: 'button',
-        className: 'pill-btn btn-tactile',
-        style: 'background-color:var(--bg-subtle); color:var(--text-main); padding:6px 11px;',
+        className: 'claim-cat-btn',
         onClick: () => applyClaimToTransaction(tx.id, p.merchant, p.category, p.feeling, rememberHabit)
-      }, `${p.emoji} ${p.label}`)
+      },
+        createCategoryIconCircle(p.category, 20),
+        el('span', { className: 'text-2xs font-medium' }, p.label)
+      )
     );
   });
   card.appendChild(pillGrid);
@@ -6083,10 +6294,8 @@ function renderReflectionAtlas() {
 function renderReports() {
   const bM = document.getElementById('repBtnMonth');
   const bY = document.getElementById('repBtnYear');
-  bM.style.backgroundColor = reportMode === 'month' ? 'var(--accent-lavender-soft)' : 'transparent';
-  bM.style.color = reportMode === 'month' ? 'var(--accent-lavender)' : 'var(--text-sub)';
-  bY.style.backgroundColor = reportMode === 'year' ? 'var(--accent-lavender-soft)' : 'transparent';
-  bY.style.color = reportMode === 'year' ? 'var(--accent-lavender)' : 'var(--text-sub)';
+  bM?.classList.toggle('active', reportMode === 'month');
+  bY?.classList.toggle('active', reportMode === 'year');
 
   renderCategoryPie();
   renderReflectionAtlas();
@@ -7091,11 +7300,11 @@ function renderAndroidCaptureUI() {
       const todayISO = getTodayISO();
       const todayAuto = state.transactions.filter(t => t.source === 'auto' && (t.date || '').startsWith(todayISO)).length;
       if (!enabled) {
-        pillTxt.textContent = '⚡ 开启自动记账';
+        pillTxt.textContent = '开启自动记账';
       } else if (!connected) {
-        pillTxt.textContent = '⚡ 自动记账待连接';
+        pillTxt.textContent = '自动记账待连接';
       } else {
-        pillTxt.textContent = todayAuto > 0 ? `⚡ 自动记账 · 今日 ${todayAuto} 笔` : '⚡ 自动记账已就绪';
+        pillTxt.textContent = todayAuto > 0 ? `自动记账 · 今日 ${todayAuto} 笔` : '自动记账已就绪';
       }
     }
   }
@@ -7317,11 +7526,16 @@ window.__ghostOnAndroidCaptured = function (silentWhenEmpty = true) {
   syncAndroidCaptureQueue(Boolean(silentWhenEmpty));
 };
 
-// Exposed hook called by Android system Back gesture: close modal first, else return to Home tab
+// Exposed hook called by Android system Back gesture: close modal/sheet first, else return to Home tab
 window.__ghostHandleBack = function () {
   const modal = document.getElementById('modalOverlay');
   if (modal && !modal.classList.contains('hidden')) {
     closeModal();
+    return true;
+  }
+  const sheet = document.getElementById('floatingInputBar');
+  if (sheet && !sheet.classList.contains('hidden')) {
+    closeQuickEntrySheet();
     return true;
   }
   if (currentTab && currentTab !== 'home') {
@@ -7344,8 +7558,15 @@ function bindStaticDOMEvents() {
   document.querySelectorAll('.nav-pill[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
   });
-  on('settingsNavBtn', 'click', () => switchTab('settings'));
+  on('settingsNavBtn', 'click', () => switchTab(currentTab === 'settings' ? 'home' : 'settings'));
   on('themeToggleBtn', 'click', toggleTheme);
+
+  // Floating "+ 记一笔" FAB & Quick Entry Bottom Sheet
+  on('openQuickEntryFab', 'click', openQuickEntrySheet);
+  on('closeQuickEntryBtn', 'click', closeQuickEntrySheet);
+  on('floatingInputBar', 'click', (e) => {
+    if (e.target === document.getElementById('floatingInputBar')) closeQuickEntrySheet();
+  });
 
   // Home
   on('pokeGhostBtn', 'click', pokeGhost);
@@ -7378,6 +7599,8 @@ function bindStaticDOMEvents() {
     if (e.key === 'Enter') {
       e.preventDefault();
       handleQuickSubmit();
+    } else if (e.key === 'Escape') {
+      closeQuickEntrySheet();
     }
   });
   on('quickSubmitBtn', 'click', handleQuickSubmit);

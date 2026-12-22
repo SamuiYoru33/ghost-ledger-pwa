@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft ground shadow inside safe zone -->
+    <path
+        android:fillColor="#246F6392"
+        android:pathData="M38,81a16,3.2 0 1,0 32,0a16,3.2 0 1,0 -32,0z" />
+    <!-- Cute GhostLedger worker ghost silhouette (centered in 66dp safe zone) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#3A334A"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M31,73 L31,50 C31,35.5 41,26 54,26 C67,26 77,35.5 77,50 L77,73 C73.5,77.5 68.5,77.5 65.5,73.5 C62,77.5 57.5,77.5 54,73.5 C50.5,77.5 46,77.5 42.5,73.5 C39.5,77.5 34.5,77.5 31,73 Z" />
+    <!-- Happy smiling curved eyes -->
+    <path
+        android:strokeColor="#3A334A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M41.5,51.5 Q45.5,47.5 49.5,51.5" />
+    <path
+        android:strokeColor="#3A334A"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M58.5,51.5 Q62.5,47.5 66.5,51.5" />
+    <!-- Soft rosy blush cheeks -->
+    <path
+        android:fillColor="#ECC7D6"
+        android:pathData="M36.5,56.5a4.2,2.4 0 1,0 8.4,0a4.2,2.4 0 1,0 -8.4,0z" />
+    <path
+        android:fillColor="#ECC7D6"
+        android:pathData="M63.1,56.5a4.2,2.4 0 1,0 8.4,0a4.2,2.4 0 1,0 -8.4,0z" />
+    <!-- Gentle smile -->
+    <path
+        android:strokeColor="#3A334A"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M50.5,56.2 Q54,59.5 57.5,56.2" />
+    <!-- Signature sage-green worker tie -->
+    <path
+        android:fillColor="#3D6B54"
+        android:pathData="M54,61 L56.8,67 L54,71.5 L51.2,67 Z" />
+</vector>
