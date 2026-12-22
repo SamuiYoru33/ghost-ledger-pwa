@@ -4982,108 +4982,115 @@ function openEditTxModal(txId) {
   ]);
 }
 
-// ==================== BUILT-IN ZERO-CDN THIN-LINE SVG ICON SYSTEM (v9.4) ====================
+// ==================== BUILT-IN ZERO-CDN WATERCOLOR PASTEL SVG ICON SYSTEM (v9.4.1) ====================
 const CAT_VISUAL_STYLES = {
-  '餐饮美食': { bg: 'var(--accent-sage-soft)',     fg: 'var(--accent-sage)',     icon: 'food' },
-  '咖啡茶饮': { bg: 'var(--accent-warm-soft)',     fg: 'var(--accent-warm)',     icon: 'coffee' },
-  '交通出行': { bg: 'var(--accent-lavender-soft)', fg: 'var(--accent-lavender)', icon: 'transit' },
-  '超市便利': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'basket' },
-  '网购服饰': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'bag' },
-  '休闲娱乐': { bg: 'var(--accent-lavender-soft)', fg: 'var(--accent-lavender)', icon: 'sparkle' },
-  '社交人情': { bg: 'var(--accent-warm-soft)',     fg: 'var(--accent-warm)',     icon: 'heart' },
-  '医疗健康': { bg: 'var(--accent-sage-soft)',     fg: 'var(--accent-sage)',     icon: 'health' },
-  '居家通讯': { bg: 'var(--bg-subtle)',            fg: 'var(--text-sub)',        icon: 'home' },
-  '借贷分期': { bg: 'var(--accent-amber-soft)',    fg: 'var(--accent-amber)',    icon: 'card' },
-  '其他':     { bg: 'var(--bg-subtle)',            fg: 'var(--text-sub)',        icon: 'tag' },
-  'transfer': { bg: 'var(--bg-subtle)',            fg: 'var(--accent-lavender)', icon: 'transfer' }
+  '餐饮美食': { bg: 'var(--cat-food-bg)',    fg: 'var(--cat-food-fg)',    icon: 'food' },
+  '咖啡茶饮': { bg: 'var(--cat-drink-bg)',   fg: 'var(--cat-drink-fg)',   icon: 'coffee' },
+  '交通出行': { bg: 'var(--cat-transit-bg)', fg: 'var(--cat-transit-fg)', icon: 'transit' },
+  '超市便利': { bg: 'var(--cat-market-bg)',  fg: 'var(--cat-market-fg)',  icon: 'basket' },
+  '网购服饰': { bg: 'var(--cat-shop-bg)',    fg: 'var(--cat-shop-fg)',    icon: 'bag' },
+  '休闲娱乐': { bg: 'var(--cat-transit-bg)', fg: 'var(--cat-transit-fg)', icon: 'sparkle' },
+  '社交人情': { bg: 'var(--cat-rose-bg)',    fg: 'var(--cat-rose-fg)',    icon: 'heart' },
+  '医疗健康': { bg: 'var(--cat-food-bg)',    fg: 'var(--cat-food-fg)',    icon: 'health' },
+  '居家通讯': { bg: 'var(--cat-home-bg)',    fg: 'var(--cat-home-fg)',    icon: 'home' },
+  '借贷分期': { bg: 'var(--cat-shop-bg)',    fg: 'var(--cat-shop-fg)',    icon: 'card' },
+  '其他':     { bg: 'var(--cat-home-bg)',    fg: 'var(--cat-home-fg)',    icon: 'tag' },
+  'transfer': { bg: 'var(--cat-transit-bg)', fg: 'var(--cat-transit-fg)', icon: 'transfer' }
 };
 
-function createThinSvgIcon(iconName, size = 18) {
+function createThinSvgIcon(iconName, size = 22) {
   const svg = svgEl('svg', {
     viewBox: '0 0 24 24',
     width: String(size),
     height: String(size),
     fill: 'none',
     stroke: 'currentColor',
-    'stroke-width': '1.8',
+    'stroke-width': '1.65',
     'stroke-linecap': 'round',
     'stroke-linejoin': 'round'
   });
   switch (iconName) {
     case 'food':
+      // Delicate 3-prong fork + rounded oval spoon (matching concept)
       svg.append(
-        svgEl('path', { d: 'M7 3v7a2.5 2.5 0 0 0 5 0V3' }),
-        svgEl('line', { x1: '9.5', y1: '3', x2: '9.5', y2: '21' }),
-        svgEl('path', { d: 'M17 3v18' }),
-        svgEl('path', { d: 'M17 3c2 1 3 3.5 3 6.5S19 13 17 13' })
+        svgEl('path', { d: 'M6 4v4.4a2.3 2.3 0 0 0 4.6 0V4' }),
+        svgEl('line', { x1: '8.3', y1: '4', x2: '8.3', y2: '20' }),
+        svgEl('ellipse', { cx: '16', cy: '7.4', rx: '2.5', ry: '3.5' }),
+        svgEl('line', { x1: '16', y1: '10.9', x2: '16', y2: '20' })
       );
       break;
     case 'coffee':
+      // Cute steaming ceramic mug with twin curls (matching concept)
       svg.append(
-        svgEl('path', { d: 'M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9z' }),
-        svgEl('path', { d: 'M16 10h2a2 2 0 0 1 0 4h-2' }),
-        svgEl('path', { d: 'M8 5c0-1 .8-1.5.8-2.5' }),
-        svgEl('path', { d: 'M12 5c0-1 .8-1.5.8-2.5' })
+        svgEl('path', { d: 'M5.2 11.2h10.4v4.3a4.2 4.2 0 0 1-4.2 4.2H9.4a4.2 4.2 0 0 1-4.2-4.2v-4.3z' }),
+        svgEl('path', { d: 'M15.6 12.4h1.8a2.1 2.1 0 0 1 0 4.2h-1.8' }),
+        svgEl('path', { d: 'M8.8 8.6c-.45-.9.45-1.7 0-2.6' }),
+        svgEl('path', { d: 'M12.2 8.6c-.45-.9.45-1.7 0-2.6' })
       );
       break;
     case 'transit':
+      // Cute rounded front-view metro train with windshield, headlights & rail feet
       svg.append(
-        svgEl('rect', { x: '6', y: '3', width: '12', height: '14', rx: '3' }),
-        svgEl('line', { x1: '6', y1: '11', x2: '18', y2: '11' }),
-        svgEl('circle', { cx: '9.5', cy: '14', r: '1', fill: 'currentColor' }),
-        svgEl('circle', { cx: '14.5', cy: '14', r: '1', fill: 'currentColor' }),
-        svgEl('line', { x1: '8', y1: '20', x2: '10', y2: '17' }),
-        svgEl('line', { x1: '16', y1: '20', x2: '14', y2: '17' })
+        svgEl('rect', { x: '6', y: '4', width: '12', height: '13.5', rx: '3.4' }),
+        svgEl('line', { x1: '9.5', y1: '6.4', x2: '14.5', y2: '6.4' }),
+        svgEl('rect', { x: '8.1', y: '8.3', width: '7.8', height: '4.1', rx: '1' }),
+        svgEl('circle', { cx: '9.2', cy: '14.9', r: '0.85', fill: 'currentColor', stroke: 'none' }),
+        svgEl('circle', { cx: '14.8', cy: '14.9', r: '0.85', fill: 'currentColor', stroke: 'none' }),
+        svgEl('line', { x1: '8.4', y1: '17.5', x2: '7.1', y2: '20' }),
+        svgEl('line', { x1: '15.6', y1: '17.5', x2: '16.9', y2: '20' })
       );
       break;
     case 'basket':
       svg.append(
-        svgEl('path', { d: 'M4 10h16l-1.5 9a2 2 0 0 1-2 1.7H7.5a2 2 0 0 1-2-1.7L4 10z' }),
-        svgEl('path', { d: 'M8 10l3-6' }),
-        svgEl('path', { d: 'M16 10l-3-6' })
+        svgEl('path', { d: 'M4.5 10.2h15l-1.4 8.5a2 2 0 0 1-2 1.6H7.9a2 2 0 0 1-2-1.6l-1.4-8.5z' }),
+        svgEl('path', { d: 'M8.5 10.2l2.6-5.2' }),
+        svgEl('path', { d: 'M15.5 10.2l-2.6-5.2' }),
+        svgEl('line', { x1: '10', y1: '14', x2: '10', y2: '17' }),
+        svgEl('line', { x1: '14', y1: '14', x2: '14', y2: '17' })
       );
       break;
     case 'bag':
+      // Classic rounded tote shopping bag with arched handle (matching concept)
       svg.append(
-        svgEl('path', { d: 'M6 8h12l1 12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20L6 8z' }),
-        svgEl('path', { d: 'M9 8V6a3 3 0 0 1 6 0v2' })
+        svgEl('path', { d: 'M6.5 9.2h11l1 9.2a2 2 0 0 1-2 2.2H7.5a2 2 0 0 1-2-2.2l1-9.2z' }),
+        svgEl('path', { d: 'M9 9.2V7.4a3 3 0 0 1 6 0v1.8' })
       );
       break;
     case 'sparkle':
       svg.append(
-        svgEl('path', { d: 'M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z' })
+        svgEl('path', { d: 'M12 3.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z' })
       );
       break;
     case 'heart':
       svg.append(
-        svgEl('path', { d: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z' })
+        svgEl('path', { d: 'M12 19.6s-6.8-4.4-6.8-9.6a3.9 3.9 0 0 1 6.8-2.6A3.9 3.9 0 0 1 18.8 10c0 5.2-6.8 9.6-6.8 9.6z' })
       );
       break;
     case 'health':
       svg.append(
-        svgEl('rect', { x: '4', y: '4', width: '16', height: '16', rx: '4' }),
-        svgEl('line', { x1: '12', y1: '8', x2: '12', y2: '16' }),
-        svgEl('line', { x1: '8', y1: '12', x2: '16', y2: '12' })
+        svgEl('rect', { x: '4.5', y: '4.5', width: '15', height: '15', rx: '4' }),
+        svgEl('line', { x1: '12', y1: '8.5', x2: '12', y2: '15.5' }),
+        svgEl('line', { x1: '8.5', y1: '12', x2: '15.5', y2: '12' })
       );
       break;
     case 'home':
       svg.append(
-        svgEl('path', { d: 'M4 10.5L12 4l8 6.5' }),
-        svgEl('path', { d: 'M6 9.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9.5' })
+        svgEl('path', { d: 'M4.5 10.8L12 4.5l7.5 6.3' }),
+        svgEl('path', { d: 'M6.5 9.8V18.8a1.2 1.2 0 0 0 1.2 1.2h8.6a1.2 1.2 0 0 0 1.2-1.2V9.8' })
       );
       break;
     case 'card':
       svg.append(
-        svgEl('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2.5' }),
-        svgEl('line', { x1: '3', y1: '10', x2: '21', y2: '10' })
+        svgEl('rect', { x: '3.5', y: '6.2', width: '17', height: '11.6', rx: '2.6' }),
+        svgEl('line', { x1: '3.5', y1: '10.2', x2: '20.5', y2: '10.2' })
       );
       break;
     case 'transfer':
       svg.append(
-        svgEl('polyline', { points: '17 3 21 7 17 11' }),
-        svgEl('path', { d: 'M4 11V9a3 3 0 0 1 3-3h14' }),
-        svgEl('polyline', { points: '7 21 3 17 7 13' }),
-        svgEl('path', { d: 'M20 13v2a3 3 0 0 1-3 3H3' })
+        svgEl('polyline', { points: '17 3.5 20.5 7 17 10.5' }),
+        svgEl('path', { d: 'M4 11V9.5A2.5 2.5 0 0 1 6.5 7h14' }),
+        svgEl('polyline', { points: '7 20.5 3.5 17 7 13.5' }),
+        svgEl('path', { d: 'M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5h-14' })
       );
       break;
     case 'moon':
@@ -5104,15 +5111,15 @@ function createThinSvgIcon(iconName, size = 18) {
       break;
     default:
       svg.append(
-        svgEl('path', { d: 'M4 11V5a1 1 0 0 1 1-1h6l8 8-7 7-8-8z' }),
-        svgEl('circle', { cx: '8.5', cy: '8.5', r: '1.2', fill: 'currentColor' })
+        svgEl('path', { d: 'M4.5 11V5.5a1 1 0 0 1 1-1H11l8.2 8.2-6.5 6.5L4.5 11z' }),
+        svgEl('circle', { cx: '8.6', cy: '8.6', r: '1.1', fill: 'currentColor', stroke: 'none' })
       );
       break;
   }
   return svg;
 }
 
-function createCategoryIconCircle(catOrKind, iconSize = 18) {
+function createCategoryIconCircle(catOrKind, iconSize = 22) {
   const key = catOrKind === 'transfer' ? 'transfer' : normalizeCategory(catOrKind);
   const spec = CAT_VISUAL_STYLES[key] || CAT_VISUAL_STYLES['其他'];
   return el('span', {
@@ -5239,10 +5246,10 @@ function buildTxRowNode(t, { compactDate = false } = {}) {
     const to = state.accounts.find(a => a.id === t.toAccountId);
     const shortRoute = `${fr ? fr.name : '转出'} → ${to ? to.name : '转入'}`;
     return el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
-      createCategoryIconCircle('transfer', 17),
+      createCategoryIconCircle('transfer', 22),
       el('div', { style: 'min-width:0; flex:1;' },
-        el('div', { className: 'text-sm font-medium truncate' }, shortRoute),
-        el('div', { className: 'text-2xs text-muted truncate', style: 'margin-top:2px;' }, `${stampPart} · 内部互转，不计消费`)
+        el('div', { className: 'tx-title truncate' }, shortRoute),
+        el('div', { className: 'tx-sub truncate' }, `${stampPart} · 内部互转，不计消费`)
       ),
       el('span', { className: 'tx-amount transfer tabular-nums' }, formatMoney(cents))
     );
@@ -5260,16 +5267,16 @@ function buildTxRowNode(t, { compactDate = false } = {}) {
   if (t.needsClaim) {
     subChildren.push(
       el('span', {
-        style: 'padding:1px 6px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); font-weight:600; flex-shrink:0;'
+        style: 'padding:1px 6px; border-radius:999px; background-color:var(--accent-amber-soft); color:var(--accent-amber); font-weight:600; font-size:10px; flex-shrink:0;'
       }, '待认领')
     );
   }
 
   return el('div', { className: 'ledger-row', style: 'cursor:pointer;', onClick: () => openEditTxModal(t.id) },
-    createCategoryIconCircle(t.category, 17),
+    createCategoryIconCircle(t.category, 22),
     el('div', { style: 'min-width:0; flex:1;' },
-      el('div', { className: 'text-sm font-medium truncate' }, `${t.merchant}${refundTag}`),
-      el('div', { className: 'row-center text-2xs text-muted', style: 'gap:6px; margin-top:2px;' }, ...subChildren)
+      el('div', { className: 'tx-title truncate' }, `${t.merchant}${refundTag}`),
+      el('div', { className: 'row-center tx-sub', style: 'gap:6px;' }, ...subChildren)
     ),
     el('span', { className: 'tx-amount tabular-nums' }, `-${formatMoney(cents)}`)
   );
@@ -5280,25 +5287,35 @@ function renderHome() {
   const { skin, badge } = resolveActiveGhostSkin();
   const ghostWrap = document.getElementById('homeGhostArt');
   clearChildren(ghostWrap);
-  ghostWrap.appendChild(createGhostSVGElement(skin, 84));
+  ghostWrap.appendChild(createGhostSVGElement(skin, 98));
   const cleanBadge = String(badge || '换装').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim() || '换装';
   document.getElementById('ghostBadgeLabel').textContent = cleanBadge;
 
-  // Cycle Switcher Pills
+  // Cycle Switcher Links
   const activeCycleMode = state.cycleMode || 'month';
   document.querySelectorAll('.cycle-pill[data-cycle]').forEach(btn => {
     btn.classList.toggle('active', btn.getAttribute('data-cycle') === activeCycleMode);
   });
 
-  // Hero: Current Cycle Spent (medium weight integer + muted decimal!)
+  // Hero: Current Cycle Spent (airy medium integer + muted decimal!)
   const titleEl = document.getElementById('homeCycleTitle');
   if (titleEl) {
     titleEl.textContent = m.cycle.title + (state.includeFixedInHero && m.unpaidFixedReserveCents > 0 ? '（含固定刚需）' : '');
   }
   renderHeroMoney(document.getElementById('homeDisposable'), m.heroSpentCents);
 
+  // Single concise concept metadata line: "12.05–01.04 · 距上限还剩 ¥4,314"
   const rangeEl = document.getElementById('homeCycleRange');
-  if (rangeEl) rangeEl.textContent = `${m.cycle.rangeLabel} · ${m.cycleCount} 笔`;
+  if (rangeEl) {
+    if (m.capCents > 0) {
+      const over = m.heroSpentCents > m.capCents;
+      rangeEl.textContent = over
+        ? `${m.cycle.rangeLabel} · 已超出上限 ${formatMoney(m.heroSpentCents - m.capCents, { trimZeroCents: true })}`
+        : `${m.cycle.rangeLabel} · 距上限还剩 ${formatMoney(m.remainingCapCents, { trimZeroCents: true })}`;
+    } else {
+      rangeEl.textContent = `${m.cycle.rangeLabel} · ${m.cycleCount} 笔 · ${m.isPaydayToday ? '今天是发薪日' : `距发薪 ${m.daysToPayday} 天`}`;
+    }
+  }
   document.getElementById('homePaydayCountdown').textContent = m.isPaydayToday ? '今天是发薪日' : `距发薪 ${m.daysToPayday} 天`;
 
   const capMini = document.getElementById('homeCapMiniLabel');
@@ -5306,24 +5323,20 @@ function renderHome() {
     capMini.textContent = m.capCents > 0 ? `上限 ${formatMoney(m.capCents, { trimZeroCents: true })}` : '设上限';
   }
 
-  // Fixed Bills Clarity Toggle Chip
+  // Whisper-quiet Fixed Bills Toggle Link (only shown when unpaid fixed bills remain)
   const fixedWrap = document.getElementById('homeFixedToggleWrap');
   const fixedBtn = document.getElementById('homeFixedToggleBtn');
   if (fixedWrap && fixedBtn) {
-    if (state.fixedBills.length > 0) {
+    if (state.fixedBills.length > 0 && m.unpaidFixedReserveCents > 0) {
       fixedWrap.classList.remove('hidden');
-      if (m.unpaidFixedReserveCents <= 0) {
-        fixedBtn.textContent = `固定刚需已入账 ✓`;
-        fixedBtn.style.backgroundColor = 'var(--accent-sage-soft)';
-        fixedBtn.style.color = 'var(--accent-sage)';
-      } else if (state.includeFixedInHero) {
-        fixedBtn.textContent = `已含固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 只看日常`;
-        fixedBtn.style.backgroundColor = 'var(--accent-lavender-soft)';
+      if (state.includeFixedInHero) {
+        fixedBtn.textContent = '只看日常';
         fixedBtn.style.color = 'var(--accent-lavender)';
+        fixedBtn.style.fontWeight = '500';
       } else {
-        fixedBtn.textContent = `另计固定刚需 ${formatMoney(m.unpaidFixedReserveCents, { trimZeroCents: true })} · 计入`;
-        fixedBtn.style.backgroundColor = 'var(--bg-subtle)';
-        fixedBtn.style.color = 'var(--text-sub)';
+        fixedBtn.textContent = `+ 固定刚需`;
+        fixedBtn.style.color = 'var(--text-muted)';
+        fixedBtn.style.fontWeight = '400';
       }
     } else {
       fixedWrap.classList.add('hidden');
@@ -5466,7 +5479,7 @@ function renderLedger() {
   if (sumEl) {
     sumEl.textContent = m.calibratedCount > 0
       ? `已核对 ${m.calibratedCount}/${totalAccCount} 个 · 点开更新余额或还款`
-      : '选填 · 不填余额也能正常记账，点开可核对或记还款';
+      : '选填 · 点开核对余额或记还款';
   }
   const liqTotEl = document.getElementById('liquidTotalVal');
   const credTotEl = document.getElementById('creditTotalVal');
@@ -5939,12 +5952,14 @@ let claimCardSnoozed = false;
 let claimCustomInputOpenTxId = null;
 
 const QUICK_CLAIM_PRESETS = [
-  { emoji: '🍜', label: '餐饮', merchant: '日常餐饮', category: '餐饮美食', feeling: 'neutral' },
-  { emoji: '☕', label: '咖啡', merchant: '咖啡茶饮', category: '咖啡茶饮', feeling: 'neutral' },
-  { emoji: '🚗', label: '停车/交通', merchant: '停车/出行', category: '交通出行', feeling: 'essential' },
-  { emoji: '🛒', label: '超市', merchant: '超市日用', category: '超市便利', feeling: 'essential' },
-  { emoji: '🛍', label: '网购', merchant: '网购消费', category: '网购服饰', feeling: 'try' },
-  { emoji: '🏠', label: '居家', merchant: '居家日常', category: '居家通讯', feeling: 'essential' }
+  { label: '餐饮', merchant: '日常餐饮', category: '餐饮美食', feeling: 'neutral' },
+  { label: '饮品', merchant: '咖啡茶饮', category: '咖啡茶饮', feeling: 'neutral' },
+  { label: '交通', merchant: '停车/出行', category: '交通出行', feeling: 'essential' },
+  { label: '购物', merchant: '网购消费', category: '网购服饰', feeling: 'try' }
+];
+const QUICK_CLAIM_EXTRA = [
+  { label: '超市', merchant: '超市日用', category: '超市便利', feeling: 'essential' },
+  { label: '居家', merchant: '居家日常', category: '居家通讯', feeling: 'essential' }
 ];
 
 function getHourBucket(dateStr) {
@@ -6059,17 +6074,17 @@ function renderHomeClaimCard() {
 
   card.classList.remove('hidden');
 
-  // Header row
+  // Airy Header Row matching concept ("抓到 1 笔消费，点一下标分类" + subtle right amount/action)
   card.appendChild(
     el('div', { className: 'row-between', style: 'gap:8px;' },
-      el('div', { className: 'row-center text-sm font-semibold', style: 'gap:6px; color:var(--accent-lavender);' },
-        el('span', null, tx.isSelfTest ? '收到一条测试通知' : `抓到 ${pendingList.length} 笔消费，点一下标分类`)
+      el('div', { className: 'font-medium', style: 'font-size:15px; color:var(--accent-lavender);' },
+        tx.isSelfTest ? '收到一条测试通知' : `抓到 ${pendingList.length} 笔消费，点一下标分类`
       ),
       tx.isSelfTest
         ? el('button', {
             type: 'button',
             className: 'text-2xs font-medium',
-            style: 'color:var(--accent-warm); padding:2px 6px;',
+            style: 'color:var(--accent-warm); padding:2px 6px; flex-shrink:0;',
             onClick: () => {
               if (commitMutation(s => { s.transactions = s.transactions.filter(x => x.id !== tx.id); })) {
                 renderAll();
@@ -6080,18 +6095,18 @@ function renderHomeClaimCard() {
         : el('button', {
             type: 'button',
             className: 'text-2xs text-muted',
-            style: 'padding:2px 6px;',
+            style: 'padding:2px 4px; flex-shrink:0;',
             onClick: () => { claimCardSnoozed = true; renderHomeClaimCard(); }
-          }, '稍后再说')
+          }, '稍后')
     )
   );
 
-  // Transaction info line
-  const stamp = (tx.date || '').slice(5);
+  // Subtle metadata chip row (time · card · amount)
+  const stamp = (tx.date || '').length > 10 ? (tx.date || '').slice(11, 16) : (tx.date || '').slice(5);
   card.appendChild(
-    el('div', { className: 'row-between text-xs', style: 'padding:2px 0;' },
+    el('div', { className: 'row-between text-xs', style: 'margin-top:-2px;' },
       el('span', { className: 'text-muted truncate' }, `${stamp} · ${acc ? getAccLabel(acc) : tx.merchant}`),
-      el('span', { className: 'text-sm font-medium tabular-nums', style: 'flex-shrink:0;' }, formatMoney(cents))
+      el('span', { className: 'font-medium tabular-nums', style: 'color:var(--text-main); flex-shrink:0;' }, formatMoney(cents))
     )
   );
 
@@ -6110,7 +6125,7 @@ function renderHomeClaimCard() {
     );
   }
 
-  // 1-tap circular pastel category buttons (unified thin-line SVGs)
+  // Spacious 4-across 54px plush watercolor pastel category circles (matching concept!)
   const pillGrid = el('div', { className: 'claim-cat-grid' });
   QUICK_CLAIM_PRESETS.forEach(p => {
     pillGrid.appendChild(
@@ -6119,40 +6134,53 @@ function renderHomeClaimCard() {
         className: 'claim-cat-btn',
         onClick: () => applyClaimToTransaction(tx.id, p.merchant, p.category, p.feeling, rememberHabit)
       },
-        createCategoryIconCircle(p.category, 20),
-        el('span', { className: 'text-2xs font-medium' }, p.label)
+        createCategoryIconCircle(p.category, 25),
+        el('span', { className: 'text-xs font-medium', style: 'color:var(--text-sub);' }, p.label)
       )
     );
   });
   card.appendChild(pillGrid);
 
-  // Remember recurring habit toggle + Custom note input toggle
+  // Whisper-quiet secondary footer: Remember habit + Extra quick links (超市 / 居家 / 写一句…)
   const rememberBtn = el('button', {
     type: 'button',
     className: 'text-2xs',
-    style: `display:inline-flex; align-items:center; gap:5px; padding:4px 0; color:${rememberHabit ? 'var(--accent-sage)' : 'var(--text-muted)'}; font-weight:${rememberHabit ? '600' : '400'};`,
+    style: `display:inline-flex; align-items:center; gap:4px; padding:3px 0; color:${rememberHabit ? 'var(--accent-sage)' : 'var(--text-muted)'}; font-weight:${rememberHabit ? '500' : '400'};`,
     onClick: () => {
       rememberHabit = !rememberHabit;
-      rememberBtn.textContent = `${rememberHabit ? '☑' : '☐'} 记住 ${formatMoney(cents, { trimZeroCents: true })} 的习惯，下次自动记`;
+      rememberBtn.textContent = `${rememberHabit ? '☑' : '☐'} 记住习惯`;
       rememberBtn.style.color = rememberHabit ? 'var(--accent-sage)' : 'var(--text-muted)';
-      rememberBtn.style.fontWeight = rememberHabit ? '600' : '400';
+      rememberBtn.style.fontWeight = rememberHabit ? '500' : '400';
     }
-  }, `${rememberHabit ? '☑' : '☐'} 记住 ${formatMoney(cents, { trimZeroCents: true })} 的习惯，下次自动记`);
+  }, `${rememberHabit ? '☑' : '☐'} 记住习惯`);
 
-  const customToggleBtn = el('button', {
-    type: 'button',
-    className: 'text-2xs font-medium',
-    style: 'color:var(--accent-lavender); padding:4px 2px;',
-    onClick: () => {
-      claimCustomInputOpenTxId = claimCustomInputOpenTxId === tx.id ? null : tx.id;
-      renderHomeClaimCard();
-    }
-  }, claimCustomInputOpenTxId === tx.id ? '收起' : '写一句…');
+  const extraWrap = el('div', { className: 'row-center', style: 'gap:10px;' });
+  QUICK_CLAIM_EXTRA.forEach(p => {
+    extraWrap.appendChild(
+      el('button', {
+        type: 'button',
+        className: 'text-2xs text-muted',
+        style: 'padding:3px 2px;',
+        onClick: () => applyClaimToTransaction(tx.id, p.merchant, p.category, p.feeling, rememberHabit)
+      }, p.label)
+    );
+  });
+  extraWrap.appendChild(
+    el('button', {
+      type: 'button',
+      className: 'text-2xs font-medium',
+      style: 'color:var(--accent-lavender); padding:3px 2px;',
+      onClick: () => {
+        claimCustomInputOpenTxId = claimCustomInputOpenTxId === tx.id ? null : tx.id;
+        renderHomeClaimCard();
+      }
+    }, claimCustomInputOpenTxId === tx.id ? '收起' : '写一句…')
+  );
 
   card.appendChild(
-    el('div', { className: 'row-between', style: 'padding-top:4px; border-top:1px solid var(--border-hairline);' },
+    el('div', { className: 'row-between', style: 'padding-top:6px; border-top:1px solid var(--border-hairline);' },
       rememberBtn,
-      customToggleBtn
+      extraWrap
     )
   );
 
@@ -6161,7 +6189,7 @@ function renderHomeClaimCard() {
     const inp = el('input', {
       type: 'text',
       className: 'input-box text-xs',
-      style: 'flex:1; min-width:0; padding:7px 10px;',
+      style: 'flex:1; min-width:0; padding:8px 11px;',
       placeholder: '买了啥？如 停车费 / 瑞幸 / 卫衣'
     });
     const submitCustom = () => {
@@ -7300,11 +7328,11 @@ function renderAndroidCaptureUI() {
       const todayISO = getTodayISO();
       const todayAuto = state.transactions.filter(t => t.source === 'auto' && (t.date || '').startsWith(todayISO)).length;
       if (!enabled) {
-        pillTxt.textContent = '开启自动记账';
+        pillTxt.textContent = '开抓账';
       } else if (!connected) {
-        pillTxt.textContent = '自动记账待连接';
+        pillTxt.textContent = '待连接';
       } else {
-        pillTxt.textContent = todayAuto > 0 ? `自动记账 · 今日 ${todayAuto} 笔` : '自动记账已就绪';
+        pillTxt.textContent = todayAuto > 0 ? `今日 ${todayAuto} 笔` : '抓账中';
       }
     }
   }

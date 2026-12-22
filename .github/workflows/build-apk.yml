@@ -56,13 +56,13 @@ jobs:
 
       - name: Rename signed release APK cleanly
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk GhostLedger-v9.4.apk
+          cp android/app/build/outputs/apk/release/app-release.apk GhostLedger-v9.4.1.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: GhostLedger-Android-APK
-          path: GhostLedger-v9.4.apk
+          path: GhostLedger-v9.4.1.apk
           retention-days: 90
 
       - name: Publish direct-download APK to GitHub Releases
@@ -70,9 +70,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk GhostLedger-v9.4.apk --clobber
+            gh release upload latest-apk GhostLedger-v9.4.1.apk --clobber
           else
-            gh release create latest-apk GhostLedger-v9.4.apk \
+            gh release create latest-apk GhostLedger-v9.4.1.apk \
               --title "幽灵记 Android 本机无感抓账版（固定签名正式版 APK）" \
-              --notes "每次推送 main 自动编译最新固定签名正式版 APK（v9.4 全新极简原生视觉改版、底部导航+悬浮记一笔、自适应桌面图标、零联网权限与本机自动备份）。手机浏览器直接点下方 GhostLedger-v9.4.apk 即可下载覆盖安装。"
+              --notes "每次推送 main 自动编译最新固定签名正式版 APK（v9.4.1 概念图同款水彩柔粉图标精修、探头小幽灵气泡、4 格大图标认领卡、零联网权限与本机自动备份）。手机浏览器直接点下方 GhostLedger-v9.4.1.apk 即可下载覆盖安装。"
           fi

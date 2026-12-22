@@ -53,9 +53,15 @@
     <div id="mainShell" class="hidden" style="flex:1; display:flex; flex-direction:column;">
       <header class="top-header">
         <div class="header-inner">
-          <button id="brandHomeBtn" type="button" class="brand-btn">
-            <span>幽灵记</span>
-          </button>
+          <div class="row-center" style="gap:8px;">
+            <button id="brandHomeBtn" type="button" class="brand-btn">
+              <span>幽灵记</span>
+            </button>
+            <button id="androidCapturePill" type="button" class="hidden android-capture-pill btn-tactile" style="padding:3px 9px; min-height:24px; font-size:10px;">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span id="androidCapturePillText">抓账中</span>
+            </button>
+          </div>
 
           <div class="header-actions">
             <button type="button" id="themeToggleBtn" class="icon-circle-btn btn-tactile" title="浅灰紫 / 深夜模式" aria-label="切换浅色或深夜模式">
@@ -77,92 +83,75 @@
 
         <!-- ==================== TAB 1: HOME ==================== -->
         <section id="tab-home" class="stack-lg">
-          <!-- Calm Hero Card with Peeking Living Ghost & Wardrobe -->
+          <!-- Airy Hero Card with Peeking Tilted Ghost & Real Speech-Bubble Tail -->
           <div class="card hero-card stack-md">
-            <div class="hero-top-grid">
-              <div class="hero-left">
-                <div class="cycle-strip" role="tablist" aria-label="记账周期">
-                  <button type="button" data-cycle="month" class="cycle-pill">本月</button>
-                  <button type="button" data-cycle="payday" class="cycle-pill">发薪</button>
-                  <button type="button" data-cycle="billing" class="cycle-pill">账单</button>
-                </div>
-
-                <div id="homeCycleTitle" class="text-xs font-medium text-sub" style="margin-top:2px;">本期已花</div>
-
-                <button id="openPlanHeroBtn" type="button" title="点此调整记账周期或花销上限" style="text-align:left; padding:0;">
-                  <span id="homeDisposable" class="hero-num tabular-nums">¥0.00</span>
-                </button>
-
-                <div class="row-wrap text-xs text-muted tabular-nums" style="gap:5px; line-height:1.4;">
-                  <span id="homeCycleRange">本月累计</span>
-                  <span>·</span>
-                  <span id="homePaydayCountdown">距发薪 9 天</span>
-                </div>
-              </div>
-
-              <!-- Living Peeking Ghost Companion + Contextual Speech Bubble + 1-Tap Wardrobe -->
-              <div class="hero-ghost-zone">
-                <div id="ghostBubble" class="ghost-bubble" aria-live="polite">今天也稳稳当当</div>
-                <button id="pokeGhostBtn" type="button" class="hero-ghost-btn btn-tactile" aria-label="戳一戳小幽灵">
-                  <div id="homeGhostArt" style="width:86px; height:86px; display:flex; align-items:center; justify-content:center;"></div>
-                </button>
-                <button id="wardrobeBtn" type="button" class="hero-wardrobe-chip btn-tactile" title="打开小幽灵衣柜换装">
-                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; opacity:0.75;"><path d="M12 3a2 2 0 0 1 2 2c0 1.2-1 1.8-2 2.4V9l8.5 5.4A1.5 1.5 0 0 1 19.7 17H4.3a1.5 1.5 0 0 1-.8-2.6L12 9"/></svg>
-                  <span id="ghostBadgeLabel">换装</span>
-                </button>
-              </div>
+            <div class="hero-ghost-zone">
+              <div id="ghostBubble" class="ghost-bubble" aria-live="polite">今天花得少哦</div>
+              <button id="pokeGhostBtn" type="button" class="hero-ghost-btn btn-tactile" aria-label="戳一戳小幽灵">
+                <div id="homeGhostArt" style="width:98px; height:98px; display:flex; align-items:center; justify-content:center;"></div>
+              </button>
             </div>
 
-            <!-- Slim Sage Progress Bar + Clean Cap Adjustment Link -->
-            <div id="homeCapProgressWrap" class="hidden stack-sm" style="gap:5px;">
-              <div class="bar-track">
+            <div class="hero-left">
+              <div id="homeCycleTitle" class="font-medium text-sub" style="font-size:15px;">本期已花</div>
+
+              <button id="openPlanHeroBtn" type="button" title="点此调整记账周期或花销上限" style="text-align:left; padding:0;">
+                <span id="homeDisposable" class="hero-num tabular-nums">¥0.00</span>
+              </button>
+
+              <button id="openPlanMiniBtn" type="button" class="text-xs text-muted tabular-nums" style="text-align:left; padding:0; line-height:1.45;">
+                <span id="homeCycleRange">本月累计</span>
+                <span id="homePaydayCountdown" class="hidden"></span>
+                <span id="homeCapMiniLabel" class="hidden"></span>
+                <span id="homeCapHint" class="hidden"></span>
+              </button>
+            </div>
+
+            <!-- Slim Sage Progress Bar -->
+            <div id="homeCapProgressWrap" class="hidden">
+              <div class="bar-track" style="height:7px;">
                 <div id="homeCapBar" class="bar-fill" style="background-color:var(--accent-sage); width:4%;"></div>
               </div>
-              <div class="row-between text-2xs text-muted tabular-nums" style="gap:8px;">
-                <span id="homeCapHint"></span>
-                <button id="openPlanMiniBtn" type="button" style="color:var(--accent-lavender); flex-shrink:0;">
-                  <span id="homeCapMiniLabel">设上限</span>
-                </button>
-              </div>
             </div>
 
-            <!-- Quiet Action Row: Fixed Bills Toggle + Android Auto-Capture Status -->
-            <div class="row-wrap" style="gap:6px;">
-              <span id="homeFixedToggleWrap" class="hidden">
-                <button id="homeFixedToggleBtn" type="button" class="pill-btn btn-tactile text-2xs" style="min-height:26px; padding:4px 10px;"></button>
-              </span>
-              <button id="androidCapturePill" type="button" class="hidden android-capture-pill btn-tactile">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span id="androidCapturePillText">自动记账已就绪</span>
-              </button>
+            <!-- Quiet Single Footer Row: Inline Cycle Links + Wardrobe + Optional Fixed Toggle -->
+            <div class="row-between" style="gap:6px; flex-wrap:wrap; padding-top:2px;">
+              <div class="cycle-inline" role="tablist" aria-label="记账周期">
+                <button type="button" data-cycle="month" class="cycle-pill">本月</button>
+                <button type="button" data-cycle="payday" class="cycle-pill">发薪</button>
+                <button type="button" data-cycle="billing" class="cycle-pill">账单</button>
+              </div>
+              <div class="row-center" style="gap:6px;">
+                <span id="homeFixedToggleWrap" class="hidden">
+                  <button id="homeFixedToggleBtn" type="button" class="text-2xs" style="color:var(--text-muted); padding:2px 4px;"></button>
+                </span>
+                <button id="wardrobeBtn" type="button" class="hero-wardrobe-chip btn-tactile" title="打开小幽灵衣柜换装">
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; opacity:0.8;"><path d="M12 3a2 2 0 0 1 2 2c0 1.2-1 1.8-2 2.4V9l8.5 5.4A1.5 1.5 0 0 1 19.7 17H4.3a1.5 1.5 0 0 1-.8-2.6L12 9"/></svg>
+                  <span id="ghostBadgeLabel">衣柜</span>
+                </button>
+              </div>
             </div>
             <div id="homeCoverageHint" class="hidden text-2xs text-muted"></div>
           </div>
 
-          <!-- Smart 1-Tap Claim Card for blind auto-captured notifications (hidden when 0 unclaimed) -->
-          <div id="homeClaimCard" class="hidden card stack-sm" style="padding:16px 18px;"></div>
+          <!-- Smart 1-Tap Claim Card (4-across plush 54px watercolor icon circles!) -->
+          <div id="homeClaimCard" class="hidden card stack-sm" style="padding:18px 20px;"></div>
 
-          <!-- Today & Recent Transactions Section (Clean Native List!) -->
+          <!-- Clean Today Section (Airy list rows, zero redundant second progress bar!) -->
           <div class="stack-sm">
             <div class="section-label-row">
-              <div class="row-center" style="gap:8px;">
-                <span class="section-title">今天</span>
-                <span class="text-xs text-muted tabular-nums">已花 <span id="todaySpentVal" class="font-medium text-sub">¥0.00</span> · <span id="todaySafeLabel">0 笔</span></span>
-              </div>
-              <button id="latestTxCardBtn" type="button" class="text-xs font-medium" style="color:var(--accent-lavender); padding:2px 0;">全部明细 →</button>
+              <span class="section-title">今天</span>
+              <button id="latestTxCardBtn" type="button" class="text-xs text-muted tabular-nums" style="padding:2px 0;">
+                <span id="todaySpentVal" class="hidden">¥0.00</span>
+                <span id="todaySafeLabel" class="hidden">0 笔</span>
+                <span id="todayStatusHint" class="hidden"></span>
+                <span id="todayPaceBar" class="hidden"></span>
+                <span style="color:var(--accent-lavender);">全部明细 →</span>
+              </button>
             </div>
 
-            <div class="card stack-sm" style="padding:10px 16px 12px;">
+            <div class="card" style="padding:6px 18px;">
               <div id="latestTxBox" class="divider-list"></div>
-              <div id="todayPaceWrap" class="stack-sm" style="gap:4px; padding-top:8px; border-top:1px solid var(--border-hairline);">
-                <div class="row-between text-2xs text-muted">
-                  <span>今日花销节奏</span>
-                  <span id="todayStatusHint" class="tabular-nums">今日节奏很稳</span>
-                </div>
-                <div class="bar-track" style="height:4px;">
-                  <div id="todayPaceBar" class="bar-fill" style="background-color:var(--accent-sage); width:4%;"></div>
-                </div>
-              </div>
             </div>
           </div>
 
@@ -604,7 +593,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap; gap:12px;">
             <button id="replayOnboardingBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">重新调整首次引导</button>
-            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4 · 检查更新</button>
+            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4.1 · 检查更新</button>
             <button id="clearAllBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">清空数据</button>
           </div>
         </section>

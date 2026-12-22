@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'ghost-ledger-pwa-';
-const CACHE_NAME = 'ghost-ledger-pwa-v9.4';
+const CACHE_NAME = 'ghost-ledger-pwa-v9.4.1';
 
 const CMAP_FILES = [
   'Adobe-CNS1-UCS2.bcmap', 'Adobe-GB1-0.bcmap', 'Adobe-GB1-1.bcmap', 'Adobe-GB1-2.bcmap',
