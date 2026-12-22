@@ -100,10 +100,46 @@ class MainActivity : AppCompatActivity() {
         pendingBackupContent = null
         if (uri != null && content != null) {
             try {
-                contentResolver.openOutputStream(uri)?.use { out ->
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
                     out.write(content.toByteArray(Charsets.UTF_8))
+                    out.flush()
                 }
             } catch (_: Exception) {
+            }
+        }
+    }
+
+    private val openBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null || bytes.isEmpty()) {
+                webView.post {
+                    webView.evaluateJavascript(
+                        "if (window.__ghostOnAndroidBackupRead) { window.__ghostOnAndroidBackupRead('', '', '备份文件为空'); }",
+                        null
+                    )
+                }
+                return@registerForActivityResult
+            }
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            val safeName = (uri.lastPathSegment ?: "backup.json").substringAfterLast('/').take(80)
+                .replace("\\", "\\\\").replace("'", "\\'")
+            webView.post {
+                webView.evaluateJavascript(
+                    "if (window.__ghostOnAndroidBackupRead) { window.__ghostOnAndroidBackupRead('$safeName', '$b64', ''); }",
+                    null
+                )
+            }
+        } catch (e: Exception) {
+            val err = (e.message ?: "读取文件失败").take(80).replace("\\", "\\\\").replace("'", "\\'")
+            webView.post {
+                webView.evaluateJavascript(
+                    "if (window.__ghostOnAndroidBackupRead) { window.__ghostOnAndroidBackupRead('', '', '$err'); }",
+                    null
+                )
             }
         }
     }
@@ -214,19 +250,6 @@ class MainActivity : AppCompatActivity() {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    putExtra(
-                        Intent.EXTRA_MIME_TYPES,
-                        arrayOf(
-                            "application/pdf",
-                            "application/zip",
-                            "application/x-zip-compressed",
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                            "text/csv",
-                            "text/plain",
-                            "application/json"
-                        )
-                    )
                 }
                 return try {
                     fileChooserLauncher.launch(intent)
@@ -586,6 +609,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pickAndReadBackupFile(): Boolean {
+            runOnUiThread {
+                try {
+                    openBackupLauncher.launch(arrayOf("*/*"))
+                } catch (_: Exception) {
+                }
+            }
+            return true
+        }
+
+        @JavascriptInterface
         fun pickAutoBackupFolder(): Boolean {
             runOnUiThread {
                 try {
@@ -632,6 +666,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.3-android"
+        fun getAppVersion(): String = "v9.3.1-android"
     }
 }

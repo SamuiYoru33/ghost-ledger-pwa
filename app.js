@@ -4438,62 +4438,95 @@ function rollbackLastRestore() {
   }
 }
 
+async function processBackupRawText(fileName, rawText) {
+  try {
+    const cleaned = String(rawText || '').replace(/^\uFEFF/, '').trim();
+    if (!cleaned) {
+      showToast('备份文件为空（原账本未改动）');
+      return;
+    }
+    let parsed = JSON.parse(cleaned);
+    if (parsed && parsed.ghostLedgerEncryptedBackup) {
+      const pw = await promptFilePassword(fileName || '加密备份', 'backup', false);
+      if (!pw) { showToast('已取消恢复加密备份'); return; }
+      const key = await deriveBackupCryptoKey(pw, base64ToBytes(parsed.salt));
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(parsed.iv) }, key, base64ToBytes(parsed.cipher));
+      parsed = JSON.parse(new TextDecoder('utf-8').decode(plainBuf));
+    }
+
+    // Backfill optional fields from older/partial backups before strict account/tx validation
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.accounts) && Array.isArray(parsed.transactions)) {
+      if (typeof parsed.baselineIncome !== 'number' && typeof parsed.baselineIncomeCents !== 'number') parsed.baselineIncome = 0;
+      if (typeof parsed.payday !== 'number' || !Number.isFinite(parsed.payday)) parsed.payday = 15;
+      if (!parsed.learnedRules || typeof parsed.learnedRules !== 'object') parsed.learnedRules = {};
+    }
+
+    const check = validateBackupObject(parsed);
+    if (!check.ok) {
+      showToast(`解析备份文件失败：${check.reason}（原账本未改动）`);
+      return;
+    }
+
+    // Sandbox trial calculation BEFORE touching current `state` or `localStorage`!
+    const candidate = normalizeStateInPlace(structuredClone(parsed));
+
+    // Save rollback snapshot of current real ledger first
+    const prevRaw = localStorage.getItem(STORAGE_KEY) || JSON.stringify(state);
+    openModalWithNodes([
+      el('div', { className: 'row-between' },
+        el('span', { className: 'text-sm font-semibold' }, '确认从备份恢复？'),
+        el('button', { type: 'button', className: 'text-xs text-muted', onClick: closeModal }, '✕')
+      ),
+      el('div', { className: 'subtle-row stack-sm text-xs' },
+        el('div', null, `备份包含：${candidate.accounts.length} 个账户 · ${candidate.transactions.length} 笔记录`),
+        el('div', { className: 'text-muted' }, `当前账本：${state.accounts.length} 个账户 · ${state.transactions.length} 笔记录（将自动保存快照供一键回滚）`)
+      ),
+      el('div', { className: 'row-center', style: 'justify-content:flex-end;' },
+        el('button', { type: 'button', className: 'btn-ghost', onClick: closeModal }, '取消'),
+        el('button', {
+          id: 'confirmBackupRestoreBtn',
+          type: 'button',
+          className: 'btn-sage btn-tactile',
+          onClick: () => {
+            if (isDemoMode) { isDemoMode = false; updateDemoBanner(); }
+            try { localStorage.setItem(PRE_RESTORE_SNAPSHOT_KEY, prevRaw); } catch (err) {}
+            if (!saveState(candidate)) return;
+            state = candidate;
+            closeModal();
+            renderAll();
+            showToast('已从备份成功恢复数据 ✓', '回滚', () => rollbackLastRestore());
+          }
+        }, '确认替换并保留快照')
+      )
+    ]);
+  } catch (err) {
+    showToast(`解析备份文件失败：${err?.message ? String(err.message).slice(0, 40) : '格式无效'}（原账本完好未变）`);
+  }
+}
+
+window.__ghostOnAndroidBackupRead = function (fileName, base64Text, errMsg) {
+  if (errMsg) {
+    showToast(`读取备份文件失败：${errMsg}`);
+    return;
+  }
+  try {
+    const bytes = base64ToBytes(base64Text);
+    const decoded = new TextDecoder('utf-8').decode(bytes);
+    processBackupRawText(fileName, decoded);
+  } catch (err) {
+    showToast('解码备份文件失败（请确认选择的是幽灵记导出的 .json 文件）');
+  }
+};
+
 function importBackupJSON(e) {
   const file = e.target?.files?.[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      let parsed = JSON.parse(String(reader.result || ''));
-      if (parsed && parsed.ghostLedgerEncryptedBackup) {
-        const pw = await promptFilePassword(file.name, 'backup', false);
-        if (!pw) { showToast('已取消恢复加密备份'); return; }
-        const key = await deriveBackupCryptoKey(pw, base64ToBytes(parsed.salt));
-        const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(parsed.iv) }, key, base64ToBytes(parsed.cipher));
-        parsed = JSON.parse(new TextDecoder('utf-8').decode(plainBuf));
-      }
-
-      const check = validateBackupObject(parsed);
-      if (!check.ok) {
-        showToast(`解析备份文件失败：${check.reason}（原账本未改动）`);
-        return;
-      }
-
-      // Sandbox trial calculation BEFORE touching current `state` or `localStorage`!
-      const candidate = normalizeStateInPlace(structuredClone(parsed));
-
-      // Save rollback snapshot of current real ledger first
-      const prevRaw = localStorage.getItem(STORAGE_KEY) || JSON.stringify(state);
-      openModalWithNodes([
-        el('div', { className: 'row-between' },
-          el('span', { className: 'text-sm font-semibold' }, '确认从备份恢复？'),
-          el('button', { type: 'button', className: 'text-xs text-muted', onClick: closeModal }, '✕')
-        ),
-        el('div', { className: 'subtle-row stack-sm text-xs' },
-          el('div', null, `备份包含：${candidate.accounts.length} 个账户 · ${candidate.transactions.length} 笔记录`),
-          el('div', { className: 'text-muted' }, `当前账本：${state.accounts.length} 个账户 · ${state.transactions.length} 笔记录（将自动保存快照供一键回滚）`)
-        ),
-        el('div', { className: 'row-center', style: 'justify-content:flex-end;' },
-          el('button', { type: 'button', className: 'btn-ghost', onClick: closeModal }, '取消'),
-          el('button', {
-            id: 'confirmBackupRestoreBtn',
-            type: 'button',
-            className: 'btn-sage btn-tactile',
-            onClick: () => {
-              if (isDemoMode) { isDemoMode = false; updateDemoBanner(); }
-              try { localStorage.setItem(PRE_RESTORE_SNAPSHOT_KEY, prevRaw); } catch (err) {}
-              if (!saveState(candidate)) return;
-              state = candidate;
-              closeModal();
-              renderAll();
-              showToast('已从备份成功恢复数据 ✓', '回滚', () => rollbackLastRestore());
-            }
-          }, '确认替换并保留快照')
-        )
-      ]);
-    } catch (err) {
-      showToast('解析备份文件失败（原账本完好未变）');
-    }
+  reader.onload = () => {
+    processBackupRawText(file.name, String(reader.result || ''));
+  };
+  reader.onerror = () => {
+    showToast('读取所选备份文件失败，请重试');
   };
   reader.readAsText(file);
   if (e.target) e.target.value = '';
@@ -7498,7 +7531,12 @@ function bindStaticDOMEvents() {
   });
   on('exportBackupBtn', 'click', exportBackupJSON);
   on('exportEncryptedBackupBtn', 'click', exportEncryptedBackupJSON);
-  on('importBackupTriggerBtn', 'click', () => document.getElementById('backupImportInput')?.click());
+  on('importBackupTriggerBtn', 'click', () => {
+    if (isAndroidBridgeAvailable() && typeof window.GhostAndroid.pickAndReadBackupFile === 'function') {
+      try { window.GhostAndroid.pickAndReadBackupFile(); return; } catch (e) {}
+    }
+    document.getElementById('backupImportInput')?.click();
+  });
   on('backupImportInput', 'change', importBackupJSON);
   on('restoreRollbackBtn', 'click', rollbackLastRestore);
   on('replayOnboardingBtn', 'click', replayOnboarding);

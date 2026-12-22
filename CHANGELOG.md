@@ -6,6 +6,12 @@
 
 ## [PWA + Android 本机版] 正式版迭代
 
+### 2026-12-21 · v9.3.1（修复 ColorOS / Android 15 备份 JSON 文件无法选中或导入失败的问题）
+- **原生接管备份文件选择与读取（`MainActivity.kt`）**：
+  - 移除 `onShowFileChooser` 中限制性 `EXTRA_MIME_TYPES` 列表，改为纯 `ACTION_OPEN_DOCUMENT` + `type = "*/*"`，解决 ColorOS 将 `.json` 文件识别为 `application/octet-stream` 导致文件置灰无法选中的问题。
+  - 新增原生 `pickAndReadBackupFile()`（`OpenDocument("*/*")` + `contentResolver.openInputStream` 直接读取 UTF-8 字节并传回前端），彻底绕开 WebView `FileReader` 权限与 MIME 兼容坑；同时导出备份写入改为 `"wt"` 截断模式，避免覆盖旧文件时残留尾部脏字符。
+- **前端恢复容错升级（`app.js`）**：抽离 `processBackupRawText()`，自动剥离 UTF-8 BOM、兼容缺失可选字段的旧版备份，并在出错时输出具体失败原因。APK 升级至 `9.3.1`（`versionCode 14`，沿用 v9.3 同一固定正式签名，可直接覆盖安装）。
+
 ### 2026-12-21 · v9.3（固定签名正式版 APK、关闭调试模式、本机文件夹自动备份防丢账与启动/提醒加固）
 - **固定签名正式版构建与隐私安全加固（P0）**：
   - 统一使用固定发布密钥对公开版（GitHub Actions `assembleRelease`）与本地私人定制版签名，今后更新可直接覆盖安装、不再因临时调试签名漂移而要求卸载重装。

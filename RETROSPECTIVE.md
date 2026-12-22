@@ -192,6 +192,11 @@
 - **教训与反思**：
   - **原型跑通后第一件事应先锁死签名与备份基建**：早期图省事一直发 `assembleDebug`，越晚切正式签名，用户已积累的真账迁移成本越高。从 v9.3 起把签名与自动备份彻底锁稳，后面 v10 大刀阔斧做视觉改版时就可以放心直接覆盖升级。
 
+### v9.3.1：修复 ColorOS 15 备份 `.json` 文件置灰不可选/无法导入
+- **更新原因**：用户在升级 v9.3 迁移数据时反馈，从上一版导出的 `.json` 备份文件无法在 v9.3 中导入。
+- **根因定位**：`MainActivity.kt` 的 `onShowFileChooser` 为了避免唤起相册曾传入了 8 项 `EXTRA_MIME_TYPES` 白名单（含 `application/json`）；但 Android / ColorOS 媒体库常把本地 `.json` 文件标记为 `application/octet-stream` 或未知 MIME，导致系统文档选择器直接把 `.json` 置灰不可点；此外旧版保存备份时 `openOutputStream(uri)` 未传 `"wt"` 截断模式，覆盖同名文件可能残留尾部字符导致 JSON 解析失败。
+- **修复方式**：保留 `ACTION_OPEN_DOCUMENT` + `type = "*/*"`（天生只开文档管理器、不开相册）并移除 `EXTRA_MIME_TYPES` 限制；同步新增原生 `pickAndReadBackupFile()` 绕开 WebView `FileReader` 限制，导出改用 `"wt"` 截断写入，前端补充 UTF-8 BOM 剥离与具体报错提示。因沿用 v9.3 固定正式签名，用户直接覆盖安装即可导入旧备份。
+
 ---
 
 ## 四、下一阶段重点议题
