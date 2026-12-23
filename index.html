@@ -327,9 +327,9 @@
             </div>
 
             <div id="dropZone" class="dropzone" role="button" tabindex="0" aria-label="选择或拖入账单文件">
-              <input id="csvFileInput" type="file" accept=".pdf,.zip,.xlsx,.csv,.txt,application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" multiple class="hidden" />
-              <div class="text-sm font-medium">选择微信 / 支付宝 / 银行账单文件</div>
-              <div class="text-xs text-muted" style="margin-top:4px;">支持 PDF、加密 ZIP、Excel、CSV · 纯本机离线解析</div>
+              <input id="csvFileInput" type="file" accept=".pdf,.zip,.xlsx,.csv,.txt,.json,application/pdf,application/zip,application/x-zip-compressed,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain,application/json" multiple class="hidden" />
+              <div class="text-sm font-medium">选择微信 / 支付宝 / 银行账单，或幽灵记备份</div>
+              <div class="text-xs text-muted" style="margin-top:4px;">支持 PDF、加密 ZIP、Excel、CSV 与 .json 备份 · 纯本机离线解析</div>
             </div>
 
             <div class="row-between text-2xs text-muted" style="padding:0 2px; flex-wrap:wrap; gap:6px;">
@@ -593,7 +593,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap; gap:12px;">
             <button id="replayOnboardingBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">重新调整首次引导</button>
-            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4.1 · 检查更新</button>
+            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4.2 · 检查更新</button>
             <button id="clearAllBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">清空数据</button>
           </div>
         </section>

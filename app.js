@@ -3624,6 +3624,36 @@ async function processUploadedFiles(files) {
   const statementMetas = [];
   const fileReports = [];
 
+  // Smart UX: if the user drops/picks a GhostLedger .json backup inside 账单箱, seamlessly open backup restore!
+  for (const f of files) {
+    if (f.size > MAX_IMPORT_FILE_BYTES) continue;
+    const isJsonName = /\.json$/i.test(f.name || '');
+    if (isJsonName || f.size <= 5 * 1024 * 1024) {
+      try {
+        const peekBuf = await f.slice(0, 64).arrayBuffer();
+        const head = new TextDecoder('utf-8').decode(peekBuf).replace(/^\uFEFF/, '').trimStart();
+        if (isJsonName || head.startsWith('{')) {
+          const rawText = new TextDecoder('utf-8').decode(await f.arrayBuffer());
+          const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+          const probe = JSON.parse(cleaned);
+          const isGhostBackup = Boolean(
+            probe && typeof probe === 'object' && !Array.isArray(probe) &&
+            (probe.ghostLedgerEncryptedBackup || (Array.isArray(probe.accounts) && Array.isArray(probe.transactions)))
+          );
+          if (isGhostBackup || isJsonName) {
+            await processBackupRawText(f.name, rawText);
+            return;
+          }
+        }
+      } catch (_e) {
+        if (isJsonName) {
+          showToast('该 .json 文件不是有效的幽灵记备份（请确认文件未损坏）');
+          return;
+        }
+      }
+    }
+  }
+
   showToast('正在本机离线解析账单…');
   try {
     for (const f of files) {
