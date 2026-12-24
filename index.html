@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'self';" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>幽灵记 · 懂你的极简记账</title>
   <meta name="description" content="累累的，但把账算清。本地隐私优先的极简情绪记账与多渠道账单去重应用。" />
   <meta name="theme-color" content="#EFEBF5" id="metaThemeColor" />
@@ -53,13 +53,13 @@
     <div id="mainShell" class="hidden" style="flex:1; display:flex; flex-direction:column;">
       <header class="top-header">
         <div class="header-inner">
-          <div class="row-center" style="gap:8px;">
-            <button id="brandHomeBtn" type="button" class="brand-btn">
+          <div class="row-center" style="gap:8px; flex:1; min-width:0; overflow:hidden;">
+            <button id="brandHomeBtn" type="button" class="brand-btn" style="flex-shrink:0;">
               <span>幽灵记</span>
             </button>
-            <button id="androidCapturePill" type="button" class="hidden android-capture-pill btn-tactile" style="padding:3px 9px; min-height:24px; font-size:10px;">
-              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span id="androidCapturePillText">抓账中</span>
+            <button id="androidCapturePill" type="button" class="hidden android-capture-pill btn-tactile" style="padding:3px 9px; min-height:24px; font-size:10px; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span id="androidCapturePillText" class="truncate">抓账中</span>
             </button>
           </div>
 
@@ -593,7 +593,7 @@
 
           <div class="row-between text-xs text-muted" style="padding:0 6px; flex-wrap:wrap; gap:12px;">
             <button id="replayOnboardingBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">重新调整首次引导</button>
-            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4.2 · 检查更新</button>
+            <button id="forceRefreshBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">当前 v9.4.3 · 检查更新</button>
             <button id="clearAllBtn" type="button" style="text-decoration:underline dotted; text-underline-offset:4px; padding:6px 0;">清空数据</button>
           </div>
         </section>

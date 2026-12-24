@@ -6,6 +6,16 @@
 
 ## [PWA + Android 本机版] 正式版迭代
 
+### 2026-12-24 · v9.4.3（修复安卓端 WebView 缩放错位与底部导航栏被系统手势条裁切问题，彻底消除覆盖升级旧缓存）
+- **原生安全区布局重构（`MainActivity.kt`）**：
+  - 废除此前直接对 `WebView` 调用 `setPadding(insets)` 的错误做法（Android Chromium 不会因 `View` padding 收缩 `position: fixed; bottom: 0` 视口，导致底部 4 枚导航标签被系统导航栏/白边吃掉一截）。
+  - 改用原生纵向 `LinearLayout` 包裹 `topInsetSpacer`（适配状态栏与挖孔屏 `displayCutout`）+ `0 padding` 权重 `1f` 的 `WebView` + `bottomInsetSpacer`（动态适配底部手势条与软键盘 `ime`，背景色与底部导航栏 `#FCFAF8` / `#1E1C27` 无缝衔接），确保底部 4 枚标签 100% 完整露出、无白边裁切。
+- **锁定 1:1 原生视口缩放与零旧缓存（`MainActivity.kt`、`index.html`、`styles.css`）**：
+  - `WebSettings` 显式开启 `useWideViewPort = true`、`loadWithOverviewMode = true`、关闭缩放（`setSupportZoom(false)`）并锁定 `textZoom = 100`；`<meta name="viewport">` 增加 `maximum-scale=1.0, user-scalable=no`，解决高分辨率 Android 15 / ColorOS 15 机型页面默认缩放偏大将顶栏右上角主题月亮与设置齿轮挤出屏幕外的问题。
+  - 改为 `cacheMode = WebSettings.LOAD_NO_CACHE` + 响应头 `Cache-Control: no-store` 并在启动时仅清理 HTTP 资源缓存（不碰 `localStorage`/`IndexedDB`），杜绝覆盖安装新版 APK 后混用旧版 CSS/JS 缓存。
+  - 加固 `.top-header` 左侧品牌区 `flex: 1; min-width: 0` 弹性截断，`.app-root` 改用 `overflow-x: clip`，并为 `color-mix()` 补充纯色底兜底。
+- **版本**：沿用固定正式签名（可直接覆盖安装），APK 升级至 `9.4.3`（`versionCode 18`），Service Worker 缓存升级至 `v9.4.3`。
+
 ### 2026-12-23 · v9.4.2（账单箱智能识别幽灵记 `.json` 备份，双入口无缝恢复数据）
 - **账单箱自动识别幽灵记 `.json` 备份（`app.js`、`index.html`）**：
   - `processUploadedFiles()` 在执行微信/支付宝/银行账单解析前，自动探测所选文件是否为幽灵记导出的 `.json` 明文或 AES-GCM 加密备份；命中后直接唤起「确认从备份恢复？」弹窗（含自动快照与一键回滚），不再误报「未识别到标准账单支出行」。

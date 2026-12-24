@@ -18,6 +18,8 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -26,6 +28,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.LinearLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -40,6 +43,10 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private lateinit var rootLayout: LinearLayout
+    private lateinit var topInsetSpacer: View
+    private lateinit var bottomInsetSpacer: View
+    private var lastImeVisible: Boolean = false
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupContent: String? = null
     private var isDarkTheme: Boolean = false
@@ -195,17 +202,61 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        webView = WebView(this)
-        webView.setBackgroundColor(if (initialDark) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5"))
-        setContentView(webView)
+        val bgColor = if (initialDark) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5")
+        val navBarBg = if (initialDark) Color.parseColor("#1E1C27") else Color.parseColor("#FCFAF8")
 
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+        rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgColor)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
             )
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+        }
+        topInsetSpacer = View(this).apply {
+            setBackgroundColor(bgColor)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)
+        }
+        webView = WebView(this).apply {
+            setBackgroundColor(bgColor)
+            setPadding(0, 0, 0, 0)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        bottomInsetSpacer = View(this).apply {
+            setBackgroundColor(navBarBg)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)
+        }
+
+        rootLayout.addView(topInsetSpacer)
+        rootLayout.addView(webView)
+        rootLayout.addView(bottomInsetSpacer)
+        setContentView(rootLayout)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { container, windowInsets ->
+            val sysBars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val topH = sysBars.top
+            val bottomH = maxOf(sysBars.bottom, ime.bottom)
+            lastImeVisible = ime.bottom > sysBars.bottom
+
+            container.setPadding(sysBars.left, 0, sysBars.right, 0)
+            val topLp = topInsetSpacer.layoutParams
+            if (topLp.height != topH) {
+                topLp.height = topH
+                topInsetSpacer.layoutParams = topLp
+            }
+            val botLp = bottomInsetSpacer.layoutParams
+            if (botLp.height != bottomH) {
+                botLp.height = bottomH
+                bottomInsetSpacer.layoutParams = botLp
+            }
+            updateSpacerColors()
             WindowInsetsCompat.CONSUMED
         }
+        ViewCompat.requestApplyInsets(rootLayout)
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -217,9 +268,18 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             allowFileAccess = false
             allowContentAccess = true
-            cacheMode = WebSettings.LOAD_DEFAULT
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            textZoom = 100
+            cacheMode = WebSettings.LOAD_NO_CACHE
             mediaPlaybackRequiresUserGesture = true
         }
+        webView.setInitialScale(0)
+        // Clear HTTP resource cache only (never touches localStorage / IndexedDB) so APK updates never serve stale CSS/JS
+        webView.clearCache(true)
 
         webView.addJavascriptInterface(GhostJsBridge(), "GhostAndroid")
 
@@ -233,6 +293,10 @@ class MainActivity : AppCompatActivity() {
                 if (path.endsWith(".mjs", ignoreCase = true) || path.endsWith(".js", ignoreCase = true)) {
                     res.mimeType = "application/javascript"
                 }
+                val headers = HashMap<String, String>()
+                res.responseHeaders?.let { headers.putAll(it) }
+                headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+                res.responseHeaders = headers
                 return res
             }
         }
@@ -315,17 +379,29 @@ class MainActivity : AppCompatActivity() {
         }, (safeSec * 1000L) + 400L)
     }
 
+    private fun updateSpacerColors() {
+        val bgColor = if (isDarkTheme) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5")
+        val navBarBg = if (isDarkTheme) Color.parseColor("#1E1C27") else Color.parseColor("#FCFAF8")
+        if (::rootLayout.isInitialized) rootLayout.setBackgroundColor(bgColor)
+        if (::topInsetSpacer.isInitialized) topInsetSpacer.setBackgroundColor(bgColor)
+        if (::bottomInsetSpacer.isInitialized) {
+            bottomInsetSpacer.setBackgroundColor(if (lastImeVisible) bgColor else navBarBg)
+        }
+    }
+
     private fun applySystemBarsTheme(dark: Boolean) {
         isDarkTheme = dark
         val bgColor = if (dark) Color.parseColor("#15141B") else Color.parseColor("#EFEBF5")
+        val navBarBg = if (dark) Color.parseColor("#1E1C27") else Color.parseColor("#FCFAF8")
         @Suppress("DEPRECATION")
         window.statusBarColor = bgColor
         @Suppress("DEPRECATION")
-        window.navigationBarColor = bgColor
+        window.navigationBarColor = navBarBg
         window.decorView.setBackgroundColor(bgColor)
         if (::webView.isInitialized) {
             webView.setBackgroundColor(bgColor)
         }
+        updateSpacerColors()
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.isAppearanceLightStatusBars = !dark
         controller.isAppearanceLightNavigationBars = !dark
@@ -666,6 +742,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun getAppVersion(): String = "v9.4.2-android"
+        fun getAppVersion(): String = "v9.4.3-android"
     }
 }

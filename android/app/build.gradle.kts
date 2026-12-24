@@ -11,8 +11,8 @@ android {
         applicationId = "com.samuiyoru.ghostledger"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "9.4.2"
+        versionCode = 18
+        versionName = "9.4.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

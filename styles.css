@@ -109,6 +109,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: hidden;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-page);
@@ -168,14 +169,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   z-index: 30;
   width: 100%;
   padding-top: env(safe-area-inset-top, 0px);
+  background-color: var(--bg-page);
+  background-color: color-mix(in srgb, var(--bg-page) 90%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  background-color: color-mix(in srgb, var(--bg-page) 88%, transparent);
 }
 .header-inner {
+  width: 100%;
   max-width: 600px;
   margin: 0 auto;
-  padding: 10px 18px 6px;
+  padding: 10px 16px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -194,19 +197,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .icon-circle-btn {
   width: 36px;
   height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   border-radius: 999px;
   background-color: transparent;
   color: var(--accent-lavender);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   transition: background-color 150ms ease;
+}
+.icon-circle-btn svg {
+  width: 19px;
+  height: 19px;
+  display: block;
+  flex-shrink: 0;
 }
 .icon-circle-btn:hover, .icon-circle-btn.active {
   background-color: var(--accent-lavender-soft);
@@ -219,23 +231,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   right: 0;
   bottom: 0;
   z-index: 35;
-  background-color: color-mix(in srgb, var(--bg-card) 94%, transparent);
+  background-color: var(--bg-card);
+  background-color: color-mix(in srgb, var(--bg-card) 96%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--shadow-nav);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .bottom-nav-inner {
+  width: 100%;
   max-width: 600px;
   margin: 0 auto;
-  height: 58px;
+  height: 60px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
-  padding: 0 8px;
+  padding: 2px 8px 4px;
 }
 .nav-pill {
-  height: 48px;
+  height: 50px;
   border-radius: 14px;
   display: flex;
   flex-direction: column;
@@ -243,6 +257,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   justify-content: center;
   gap: 3px;
   font-size: 11px;
+  line-height: 1.2;
   font-weight: 500;
   color: var(--text-muted);
   position: relative;

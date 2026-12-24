@@ -226,6 +226,16 @@
 - **教训与反思**：
   - **遇到“导不进去”先问清用户的真实操作路径和报错原话，再动手修代码**：`v9.3.1` 曾先入为主只修了「设置 → 从备份恢复」的 ColorOS MIME 过滤，却没想到真实用户根本会优先去「账单箱」导入导出的账单 JSON；让两个入口都支持 `.json` 备份才是真正的零心智负担设计。
 
+### v9.4.3：真机一加 13 抓出 3 个经典 Android WebView 底层坑（底部裁切、右上角挤出与覆盖升级旧缓存）
+- **更新原因**：
+  - 用户反馈真机上不仅右上角“是空的”（找不到设置齿轮与深浅主题切换月亮），底部 4 枚导航标签也被底部的白边吃掉了一点点，一眼敏锐判断出“当前界面缩放有问题”。
+- **根因逐条破案**：
+  1. **绝不能直接给 `WebView` 设 `setPadding(insets)`**：Android Chromium 渲染 `position: fixed; bottom: 0` 时不认 `View` 的内边距，导致系统导航栏区域直接吃掉底部导航栏下沿；改用原生 `LinearLayout` 上下 `Spacer` 包裹 `0 padding` 的 `WebView` 后，WebView 视口被原生精确夹在状态栏与手势条之间，再无裁切。
+  2. **缺省 `useWideViewPort = false` + 未禁缩放**：Android `WebView` 默认关闭 `useWideViewPort`，会忽略 `<meta name="viewport" content="width=device-width, initial-scale=1.0">` 并叠加系统字体缩放，在高分屏上容易导致整页放大、把顶栏右侧的月亮与齿轮挤到屏外。
+  3. **`WebViewAssetLoader` + `LOAD_DEFAULT` 覆盖升级脏缓存**：覆盖安装新 APK 时，WebView 的 HTTP 磁盘缓存可能混出旧版 `styles.css`/`app.js`。改为 `LOAD_NO_CACHE` + `Cache-Control: no-store` + 启动清资源缓存（不动 `localStorage`），每次覆盖升级 100% 秒载新版界面。
+- **教训与反思**：
+  - **桌面 Playwright 412×915 截图无法模拟 Android 原生 `WindowInsets` 与 `WebView` 默认 `WebSettings`**：今后凡涉及顶栏/底栏 `fixed` 布局或 `WebViewAssetLoader` 壳工程，必须同时审查 `MainActivity.kt` 的原生容器测量、视口设置与资源缓存策略。
+
 ---
 
 ## 四、下一阶段重点议题
